@@ -14,6 +14,8 @@
     <string name="bluetooth_audio_quality_variable">Variable</string>
     <!-- Label of a Bluetooth audio quality level whose encoder changes the bitrate with the strength of the radio link, shown in place of a number of kbps [CHAR LIMIT=12] -->
     <string name="bluetooth_audio_quality_adaptive">Adaptive</string>
+    <!-- Quality of a Bluetooth headset whose LDAC audio the phone encodes in hardware offload, shown after the codec name in place of a number of kbps, such as "LDAC · hardware offload" [CHAR LIMIT=30] -->
+    <string name="bluetooth_audio_quality_hardware_offload">hardware offload</string>
 
     <!-- Name of the hardware offload row on a Bluetooth device page [CHAR LIMIT=NONE] -->
     <string name="bluetooth_a2dp_hw_offload_title">Bluetooth A2DP hardware offload</string>

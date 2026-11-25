@@ -24,6 +24,7 @@ import com.android.bluetooth.audioquality.aidl.AudioQualityServiceBinding
 import com.android.bluetooth.audioquality.aidl.AudioQualityServiceCall
 import com.android.bluetooth.audioquality.aidl.IAudioQuality
 import com.android.bluetooth.audioquality.aidl.IAudioQualityCollector
+import com.android.bluetooth.audioquality.aidl.LdacBitrate
 import com.android.bluetooth.audioquality.aidl.callService
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
 
 private const val TAG = "AudioQualityServiceClient"
 
@@ -91,6 +93,22 @@ class AudioQualityServiceClient(private val context: Context, private val scope:
         callService("setLevel") { it.setLevel(device, level, context.attributionSource) }
 
     /**
+     * Sets the LDAC bitrate of [device] to [bitrate], and returns the BluetoothStatusCodes value
+     * from the service. A software encoder that runs for [device] applies the bitrate to the
+     * packets it sends from the next one on, hardware offload applies it when the next stream
+     * starts, and the flow for [device] emits the quality with it.
+     */
+    suspend fun setLdacBitrate(
+        device: BluetoothDevice,
+        bitrate: LdacBitrate,
+    ): AudioQualityCall<Int> =
+        withContext(Dispatchers.Default) {
+            callService("setLdacBitrate") {
+                it.setLdacBitrate(device, bitrate, context.attributionSource)
+            }
+        }
+
+    /**
      * Sets for every headset whether the phone encodes [codecType] in hardware offload. The screens
      * show the choice reported by the stack, so after a failure they still show the choice made
      * before.
@@ -101,19 +119,23 @@ class AudioQualityServiceClient(private val context: Context, private val scope:
         }
 
     /**
-     * Makes [call], which returns a BluetoothStatusCodes value, to the connected service, and logs
-     * each outcome other than SUCCESS.
+     * Makes [call], which returns a BluetoothStatusCodes value, to the connected service, logs each
+     * outcome other than SUCCESS, and returns the outcome.
      */
-    private fun callService(method: String, call: AudioQualityServiceCall<Int>) {
-        when (val result = service.value.callService(call)) {
-            is AudioQualityCall.Returned ->
-                if (result.value != BluetoothStatusCodes.SUCCESS) {
-                    Log.w(TAG, "$method returned status ${result.value}")
-                }
-            AudioQualityCall.NotConnected -> Log.w(TAG, "$method: the service is not connected")
-            is AudioQualityCall.Failed -> Log.w(TAG, "$method failed", result.error)
+    private fun callService(
+        method: String,
+        call: AudioQualityServiceCall<Int>,
+    ): AudioQualityCall<Int> =
+        service.value.callService(call).also {
+            when (it) {
+                is AudioQualityCall.Returned ->
+                    if (it.value != BluetoothStatusCodes.SUCCESS) {
+                        Log.w(TAG, "$method returned status ${it.value}")
+                    }
+                AudioQualityCall.NotConnected -> Log.w(TAG, "$method: the service is not connected")
+                is AudioQualityCall.Failed -> Log.w(TAG, "$method failed", it.error)
+            }
         }
-    }
 }
 
 /** [Flow] of whether Bluetooth is on, the only state in which the audio quality service runs. */
