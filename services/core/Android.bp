@@ -283,6 +283,7 @@ java_library_static {
         "lights_flags_lib",
         "android.bpfprogs.flags-aconfig-java",
         "services.signal-collector-manager-internal",
+        "services.runtimeappoverlay",
         "android.content.flags-aconfig-java",
         "trust_token",
         "ambientcontext_flags_lib",

@@ -49,17 +49,24 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.pm.parsing.pkg.ParsedPackage;
 import com.android.internal.util.ArrayUtils;
+import com.android.internal.util.CollectionUtils;
 import com.android.server.SystemConfig;
 import com.android.server.compat.PlatformCompat;
 import com.android.server.pm.parsing.pkg.AndroidPackageUtils;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.PackageStateInternal;
+import com.android.server.runtimeappoverlay.OverlayAttachment;
+import com.android.server.runtimeappoverlay.RefusedOverlay;
+import com.android.server.runtimeappoverlay.RuntimeAppOverlayCandidate;
+import com.android.server.runtimeappoverlay.RuntimeAppOverlayManifest;
+import com.android.server.runtimeappoverlay.RuntimeAppOverlayTarget;
 import com.android.server.utils.Snappable;
 import com.android.server.utils.SnapshotCache;
 import com.android.server.utils.Watchable;
 import com.android.server.utils.WatchableImpl;
 import com.android.server.utils.Watched;
 import com.android.server.utils.WatchedArrayMap;
+import com.android.server.utils.WatchedArraySet;
 import com.android.server.utils.WatchedLongSparseArray;
 import com.android.server.utils.Watcher;
 
@@ -124,6 +131,11 @@ public final class SharedLibrariesImpl implements SharedLibrariesRead, Watchable
     private final SnapshotCache<WatchedArrayMap<String, WatchedLongSparseArray<SharedLibraryInfo>>>
             mStaticLibsByDeclaringPackageSnapshot;
 
+    @Watched
+    private final WatchedArrayMap<String, WatchedArraySet<String>> mRuntimeAppOverlaysByTarget;
+    private final SnapshotCache<WatchedArrayMap<String, WatchedArraySet<String>>>
+            mRuntimeAppOverlaysByTargetSnapshot;
+
     /**
      * Watchable machinery
      */
@@ -166,6 +178,10 @@ public final class SharedLibrariesImpl implements SharedLibrariesRead, Watchable
         mStaticLibsByDeclaringPackageSnapshot = new SnapshotCache.Auto<>(
                 mStaticLibsByDeclaringPackage, mStaticLibsByDeclaringPackage,
                 "SharedLibrariesImpl.mStaticLibsByDeclaringPackage");
+        mRuntimeAppOverlaysByTarget = new WatchedArrayMap<>();
+        mRuntimeAppOverlaysByTargetSnapshot = new SnapshotCache.Auto<>(
+                mRuntimeAppOverlaysByTarget, mRuntimeAppOverlaysByTarget,
+                "SharedLibrariesImpl.mRuntimeAppOverlaysByTarget");
 
         registerObservers();
         Watchable.verifyWatchedAttributes(this, mObserver);
@@ -182,6 +198,7 @@ public final class SharedLibrariesImpl implements SharedLibrariesRead, Watchable
     private void registerObservers() {
         mSharedLibraries.registerObserver(mObserver);
         mStaticLibsByDeclaringPackage.registerObserver(mObserver);
+        mRuntimeAppOverlaysByTarget.registerObserver(mObserver);
     }
 
     /**
@@ -195,6 +212,8 @@ public final class SharedLibrariesImpl implements SharedLibrariesRead, Watchable
         mSharedLibrariesSnapshot = new SnapshotCache.Sealed<>();
         mStaticLibsByDeclaringPackage = source.mStaticLibsByDeclaringPackageSnapshot.snapshot();
         mStaticLibsByDeclaringPackageSnapshot = new SnapshotCache.Sealed<>();
+        mRuntimeAppOverlaysByTarget = source.mRuntimeAppOverlaysByTargetSnapshot.snapshot();
+        mRuntimeAppOverlaysByTargetSnapshot = new SnapshotCache.Sealed<>();
 
         // Do not register any Watchables and do not create a snapshot cache.
         mSnapshot = new SnapshotCache.Sealed();
@@ -635,22 +654,24 @@ public final class SharedLibrariesImpl implements SharedLibrariesRead, Watchable
     ArrayList<AndroidPackage> commitSharedLibraryChanges(@NonNull AndroidPackage pkg,
             @NonNull PackageSetting pkgSetting, List<SharedLibraryInfo> allowedSharedLibraryInfos,
             @NonNull Map<String, AndroidPackage> combinedSigningDetails, int scanFlags) {
-        if (ArrayUtils.isEmpty(allowedSharedLibraryInfos)) {
-            return null;
-        }
         synchronized (mPm.mLock) {
-            for (SharedLibraryInfo info : allowedSharedLibraryInfos) {
-                commitSharedLibraryInfoLPw(info);
-            }
-            try {
-                // Shared libraries for the package need to be updated.
-                updateSharedLibraries(pkg, pkgSetting, null, null, combinedSigningDetails);
-            } catch (PackageManagerException e) {
-                Slog.e(TAG, "updateSharedLibraries failed: ", e);
+            final boolean runtimeAppOverlayChanged = reindexRuntimeAppOverlayLPw(pkg);
+            final boolean definesLibraries = !ArrayUtils.isEmpty(allowedSharedLibraryInfos);
+            if (definesLibraries) {
+                for (SharedLibraryInfo info : allowedSharedLibraryInfos) {
+                    commitSharedLibraryInfoLPw(info);
+                }
+                try {
+                    // Shared libraries for the package need to be updated.
+                    updateSharedLibraries(pkg, pkgSetting, null, null, combinedSigningDetails);
+                } catch (PackageManagerException e) {
+                    Slog.e(TAG, "updateSharedLibraries failed: ", e);
+                }
             }
             // Update all applications that use this library. Skip when booting
             // since this will be done after all packages are scaned.
-            if ((scanFlags & SCAN_BOOTING) == 0) {
+            if ((definesLibraries || runtimeAppOverlayChanged)
+                    && (scanFlags & SCAN_BOOTING) == 0) {
                 return updateAllSharedLibrariesLPw(pkg, pkgSetting, combinedSigningDetails);
             }
         }
@@ -690,18 +711,14 @@ public final class SharedLibrariesImpl implements SharedLibrariesRead, Watchable
                 final AndroidPackage pkg = mPm.mPackages.valueAt(i);
                 final PackageSetting pkgSetting = mPm.mSettings.getPackageLPr(pkg.getPackageName());
                 if (changingPkg != null
-                        && !hasString(pkg.getUsesLibraries(), changingPkg.getLibraryNames())
-                        && !hasString(pkg.getUsesOptionalLibraries(), changingPkg.getLibraryNames())
-                        && !ArrayUtils.contains(pkg.getUsesStaticLibraries(),
-                        changingPkg.getStaticSharedLibraryName())
-                        && !ArrayUtils.contains(pkg.getUsesSdkLibraries(),
-                        changingPkg.getSdkLibraryName())) {
+                        && !dependsOnLibrariesOfLPr(pkg, pkgSetting, changingPkg)) {
                     continue;
                 }
                 if (resultList == null) {
                     resultList = new ArrayList<>();
                 }
                 resultList.add(pkg);
+                logRuntimeAppOverlayRefusalsLPr(pkg, availablePackages);
                 // if we're updating a shared library, all of its descendants must be updated
                 if (changingPkg != null) {
                     if (descendants == null) {
@@ -735,6 +752,24 @@ public final class SharedLibrariesImpl implements SharedLibrariesRead, Watchable
             }
         } while (needsUpdating != null && needsUpdating.size() > 0);
         return resultList;
+    }
+
+    @GuardedBy("mPm.mLock")
+    private boolean dependsOnLibrariesOfLPr(@NonNull AndroidPackage pkg,
+            @NonNull PackageSetting pkgSetting, @NonNull AndroidPackage libraryPkg) {
+        return declaresUseOfLibrariesOf(pkg, libraryPkg)
+                || isRuntimeAppOverlayOfLPr(libraryPkg, pkg)
+                || pkgSetting.getSharedLibraryDependencies().stream().anyMatch(library ->
+                        libraryPkg.getPackageName().equals(library.getPackageName()));
+    }
+
+    private static boolean declaresUseOfLibrariesOf(@NonNull AndroidPackage pkg,
+            @NonNull AndroidPackage libraryPkg) {
+        return hasString(pkg.getUsesLibraries(), libraryPkg.getLibraryNames())
+                || hasString(pkg.getUsesOptionalLibraries(), libraryPkg.getLibraryNames())
+                || ArrayUtils.contains(pkg.getUsesStaticLibraries(),
+                        libraryPkg.getStaticSharedLibraryName())
+                || ArrayUtils.contains(pkg.getUsesSdkLibraries(), libraryPkg.getSdkLibraryName());
     }
 
     /**
@@ -980,7 +1015,140 @@ public final class SharedLibrariesImpl implements SharedLibrariesRead, Watchable
                     pkg.getPackageName(), LIBRARY_TYPE_SDK, required, pkg.getTargetSdkVersion(),
                     usesLibraryInfos, availablePackages, newLibraries, null);
         }
-        return usesLibraryInfos;
+        return appendRuntimeAppOverlayLibraries(pkg, usesLibraryInfos, availablePackages,
+                newLibraries);
+    }
+
+    @GuardedBy("mPm.mLock")
+    private boolean reindexRuntimeAppOverlayLPw(@NonNull AndroidPackage pkg) {
+        final boolean wasRuntimeAppOverlay = removeRuntimeAppOverlayLPw(pkg.getPackageName());
+        final String target = RuntimeAppOverlayManifest.targetOf(pkg.getMetaData());
+        if (target == null) {
+            return wasRuntimeAppOverlay;
+        }
+        WatchedArraySet<String> overlays = mRuntimeAppOverlaysByTarget.get(target);
+        if (overlays == null) {
+            overlays = new WatchedArraySet<>();
+            mRuntimeAppOverlaysByTarget.put(target, overlays);
+        }
+        overlays.add(pkg.getPackageName());
+        return true;
+    }
+
+    @GuardedBy("mPm.mLock")
+    boolean removeRuntimeAppOverlayLPw(@NonNull String packageName) {
+        boolean removed = false;
+        for (int i = mRuntimeAppOverlaysByTarget.size() - 1; i >= 0; i--) {
+            final WatchedArraySet<String> overlays = mRuntimeAppOverlaysByTarget.valueAt(i);
+            removed |= overlays.remove(packageName);
+            if (overlays.isEmpty()) {
+                mRuntimeAppOverlaysByTarget.removeAt(i);
+            }
+        }
+        return removed;
+    }
+
+    @GuardedBy("mPm.mLock")
+    private boolean isRuntimeAppOverlayOfLPr(@NonNull AndroidPackage overlay,
+            @NonNull AndroidPackage target) {
+        final WatchedArraySet<String> overlays =
+                mRuntimeAppOverlaysByTarget.get(target.getPackageName());
+        return overlays != null && overlays.contains(overlay.getPackageName());
+    }
+
+    @Nullable
+    private ArrayList<SharedLibraryInfo> appendRuntimeAppOverlayLibraries(
+            @NonNull AndroidPackage target,
+            @Nullable ArrayList<SharedLibraryInfo> usesLibraryInfos,
+            @NonNull Map<String, AndroidPackage> availablePackages,
+            @Nullable Map<String, WatchedLongSparseArray<SharedLibraryInfo>> newLibraries) {
+        synchronized (mPm.mLock) {
+            final List<RuntimeAppOverlayCandidate> candidates =
+                    collectRuntimeAppOverlayCandidatesLPr(target, availablePackages, newLibraries);
+            if (candidates.isEmpty()) {
+                return usesLibraryInfos;
+            }
+            final LinkedHashSet<SharedLibraryInfo> libraries =
+                    new LinkedHashSet<>(CollectionUtils.emptyIfNull(usesLibraryInfos));
+            libraries.addAll(OverlayAttachment.librariesToAttach(
+                    toRuntimeAppOverlayTargetLPr(target), candidates));
+            return new ArrayList<>(libraries);
+        }
+    }
+
+    @GuardedBy("mPm.mLock")
+    private void logRuntimeAppOverlayRefusalsLPr(@NonNull AndroidPackage target,
+            @NonNull Map<String, AndroidPackage> availablePackages) {
+        final List<RuntimeAppOverlayCandidate> candidates =
+                collectRuntimeAppOverlayCandidatesLPr(target, availablePackages, null);
+        for (RefusedOverlay refused : OverlayAttachment.refusals(
+                toRuntimeAppOverlayTargetLPr(target), candidates)) {
+            Slog.w(PackageManagerService.TAG, "RAO " + refused.getOverlayPackageName()
+                    + " not attached to " + target.getPackageName() + ": "
+                    + refused.getRefusal().getReason());
+        }
+    }
+
+    @GuardedBy("mPm.mLock")
+    @NonNull
+    private List<RuntimeAppOverlayCandidate> collectRuntimeAppOverlayCandidatesLPr(
+            @NonNull AndroidPackage target,
+            @NonNull Map<String, AndroidPackage> availablePackages,
+            @Nullable Map<String, WatchedLongSparseArray<SharedLibraryInfo>> newLibraries) {
+        final WatchedArraySet<String> overlayNames =
+                mRuntimeAppOverlaysByTarget.get(target.getPackageName());
+        if (overlayNames == null) {
+            return Collections.emptyList();
+        }
+        final ArrayList<RuntimeAppOverlayCandidate> candidates =
+                new ArrayList<>(overlayNames.size());
+        for (int i = 0; i < overlayNames.size(); i++) {
+            final AndroidPackage overlay = availablePackages.get(overlayNames.valueAt(i));
+            if (overlay != null) {
+                candidates.add(toRuntimeAppOverlayCandidateLPr(overlay, target, newLibraries));
+            }
+        }
+        return candidates;
+    }
+
+    @GuardedBy("mPm.mLock")
+    @NonNull
+    private RuntimeAppOverlayTarget toRuntimeAppOverlayTargetLPr(@NonNull AndroidPackage target) {
+        final PackageSetting setting = mPm.mSettings.getPackageLPr(target.getPackageName());
+        return new RuntimeAppOverlayTarget(target.getPackageName(),
+                setting != null && setting.isSystem());
+    }
+
+    @GuardedBy("mPm.mLock")
+    @NonNull
+    private RuntimeAppOverlayCandidate toRuntimeAppOverlayCandidateLPr(
+            @NonNull AndroidPackage overlay, @NonNull AndroidPackage target,
+            @Nullable Map<String, WatchedLongSparseArray<SharedLibraryInfo>> newLibraries) {
+        final PackageSetting setting = mPm.mSettings.getPackageLPr(overlay.getPackageName());
+        return new RuntimeAppOverlayCandidate(overlay.getPackageName(),
+                /* isPreinstalled= */ setting != null && setting.isSystem()
+                        && !setting.isUpdatedSystemApp(),
+                /* hasSameSignerAsTarget= */ PackageManagerServiceUtils.compareSignatures(
+                        overlay.getSigningDetails(), target.getSigningDetails())
+                        == PackageManager.SIGNATURE_MATCH,
+                /* usesLibraryOfTarget= */ declaresUseOfLibrariesOf(overlay, target),
+                findOwnLibrariesLPr(overlay, newLibraries));
+    }
+
+    @GuardedBy("mPm.mLock")
+    @NonNull
+    private List<SharedLibraryInfo> findOwnLibrariesLPr(@NonNull AndroidPackage pkg,
+            @Nullable Map<String, WatchedLongSparseArray<SharedLibraryInfo>> newLibraries) {
+        final ArrayList<SharedLibraryInfo> libraries = new ArrayList<>();
+        for (String libraryName : pkg.getLibraryNames()) {
+            final SharedLibraryInfo library = SharedLibraryUtils.getSharedLibraryInfo(
+                    libraryName, SharedLibraryInfo.VERSION_UNDEFINED, mSharedLibraries,
+                    newLibraries);
+            if (library != null && pkg.getPackageName().equals(library.getPackageName())) {
+                libraries.add(library);
+            }
+        }
+        return libraries;
     }
 
     List<SharedLibraryInfo> collectMissingSharedLibraryInfos(PackageLite pkgLite)
