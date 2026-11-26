@@ -1,9 +1,9 @@
-# Only shrink services.permission classes and the Kotlin stdlib renamed into services.charging,
-# services.binderflow and services.bluetoothaudioquality.
+# Only shrink services.permission classes and the Kotlin stdlib that each Kotlin service library
+# renames into its own com.android.server.<library>.jarjar package.
 # Note that while more aggressive services shrinking is enabled by default (see proguard.flags), for
 # cases where that's not yet possible, we still need to shrink these packages to prune out unused
 # Kotlin stdlib dependencies.
--keep class !com.android.server.permission.**, !com.android.server.charging.jarjar.**, !com.android.server.binderflow.jarjar.**, !com.android.server.bluetoothaudioquality.jarjar.** { *; }
+-keep class !com.android.server.permission.**, !com.android.server.*.jarjar.** { *; }
 
 # CoverageService guards optional jacoco class references with a runtime guard, so we can safely
 # suppress build-time warnings.
