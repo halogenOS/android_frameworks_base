@@ -43,6 +43,7 @@ import com.android.internal.statusbar.IStatusBarService
 import com.android.internal.statusbar.IUndoMediaTransferCallback
 import com.android.internal.statusbar.LetterboxDetails
 import com.android.internal.statusbar.NotificationVisibility
+import com.android.internal.statusbar.RebootTarget
 import com.android.internal.statusbar.RegisterStatusBarResult
 import com.android.internal.statusbar.StatusBarIcon
 import com.android.internal.view.AppearanceRegion
@@ -339,6 +340,10 @@ class FakeStatusBarService : IStatusBarService.Stub() {
     override fun shutdown() {}
 
     override fun reboot(safeMode: Boolean) {}
+
+    override fun getRebootTargets(): List<RebootTarget> = emptyList()
+
+    override fun rebootToTarget(target: RebootTarget) {}
 
     override fun restart() {}
 

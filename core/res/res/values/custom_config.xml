@@ -139,4 +139,12 @@
     <string name="config_regularFontFamily" translatable="false">sans-serif-regular</string>
 
     <string name="config_dimOverlayPackage" translatable="false">custom.theme.black</string>
+
+    <!-- The device adds restart modes to the list the power menu shows, after the platform's
+         modes. Each item is a reason that adb reboot accepts, for example "edl". A reason the
+         list has already is left out. -->
+    <string-array name="config_additionalRebootTargetReasons" translatable="false" />
+    <!-- The names the list shows for config_additionalRebootTargetReasons, in the same order, as
+         string references. -->
+    <string-array name="config_additionalRebootTargetNames" translatable="false" />
 </resources>

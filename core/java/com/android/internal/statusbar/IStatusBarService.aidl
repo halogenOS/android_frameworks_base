@@ -39,6 +39,7 @@ import com.android.internal.statusbar.IAddTileResultCallback;
 import com.android.internal.statusbar.ISessionListener;
 import com.android.internal.statusbar.IStatusBar;
 import com.android.internal.statusbar.IUndoMediaTransferCallback;
+import com.android.internal.statusbar.RebootTarget;
 import com.android.internal.statusbar.RegisterStatusBarResult;
 import com.android.internal.statusbar.StatusBarIcon;
 import com.android.internal.statusbar.StatusBarIconList;
@@ -127,6 +128,8 @@ interface IStatusBarService
      */
     void shutdown();
     void reboot(boolean safeMode);
+    List<RebootTarget> getRebootTargets();
+    void rebootToTarget(in RebootTarget target);
 
     /** just restarts android without rebooting device. Used for some feature flags. */
     void restart();
