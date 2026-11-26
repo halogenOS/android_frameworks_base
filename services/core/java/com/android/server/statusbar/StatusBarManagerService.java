@@ -189,6 +189,7 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
 
     private final Context mContext;
     private final RebootTargets mRebootTargets;
+    private final ThreadLocal<RebootTarget> mRebootTargetBeingStarted = new ThreadLocal<>();
 
     private final Handler mHandler = new Handler();
     private NotificationDelegate mNotificationDelegate;
@@ -637,7 +638,9 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
             if (!mContext.getResources().getBoolean(R.bool.config_showSysuiShutdown)) {
                 return false;
             }
-            return runWithStatusBarIfPresent(bar -> bar.showShutdownUi(isReboot, reason));
+            RebootTarget rebootTarget = mRebootTargetBeingStarted.get();
+            return runWithStatusBarIfPresent(
+                    bar -> bar.showShutdownUi(isReboot, reason, rebootTarget));
         }
 
         @Override
@@ -1705,7 +1708,14 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
         if (reason == null) {
             throw new IllegalArgumentException("Not a reboot target: " + target);
         }
-        startReboot(reason, () -> ShutdownThread.reboot(getUiContext(), reason, false));
+        startReboot(reason, () -> {
+            mRebootTargetBeingStarted.set(target);
+            try {
+                ShutdownThread.reboot(getUiContext(), reason, false);
+            } finally {
+                mRebootTargetBeingStarted.remove();
+            }
+        });
     }
 
     private void startReboot(String reason, Runnable reboot) {

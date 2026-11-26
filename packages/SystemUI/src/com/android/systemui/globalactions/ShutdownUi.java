@@ -37,6 +37,7 @@ import android.widget.TextView;
 import androidx.annotation.VisibleForTesting;
 
 import com.android.internal.R;
+import com.android.internal.statusbar.RebootTarget;
 import com.android.systemui.FontStyles;
 import com.android.systemui.scrim.ScrimDrawable;
 
@@ -49,11 +50,13 @@ public class ShutdownUi {
 
     private Context mContext;
     private NearbyManager mNearbyManager;
+    private final RestartModes mRestartModes;
 
     @Inject
-    public ShutdownUi(Context context, NearbyManager nearbyManager) {
+    public ShutdownUi(Context context, NearbyManager nearbyManager, RestartModes restartModes) {
         mContext = context;
         mNearbyManager = nearbyManager;
+        mRestartModes = restartModes;
     }
 
     /**
@@ -63,7 +66,8 @@ public class ShutdownUi {
      * @param reason   Cause for the shutdown.
      * @return Shutdown dialog.
      */
-    public Dialog showShutdownUi(boolean isReboot, String reason) {
+    public Dialog showShutdownUi(boolean isReboot, String reason,
+            @Nullable RebootTarget rebootTarget) {
         ScrimDrawable background = new ScrimDrawable();
 
         final Dialog d = new Dialog(mContext,
@@ -119,7 +123,9 @@ public class ShutdownUi {
         messageView.setTypeface(typeface);
 
         messageView.setText(getRebootMessage(isReboot, reason));
-        String rebootReasonMessage = getReasonMessage(reason);
+        String rebootReasonMessage = rebootTarget != null
+                ? mRestartModes.toRestartMode(rebootTarget).getName()
+                : getReasonMessage(reason);
         if (rebootReasonMessage != null) {
             reasonView.setVisibility(View.VISIBLE);
             reasonView.setText(rebootReasonMessage);

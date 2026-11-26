@@ -268,6 +268,8 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     @NonNull
     private final ActionsDialogLiteDelegate.Factory mDelegateFactory;
     @NonNull
+    private final RestartModeSheet mRestartModeSheet;
+    @NonNull
     private final Handler mHandler;
     private final boolean mHasTelephonyCalling;
     private final boolean mIsTv;
@@ -419,7 +421,8 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             @NonNull BroadcastSender broadcastSender,
             @ShadeDisplayAware @NonNull EmergencyAffordanceManager emergencyAffordanceManager,
             @ShadeDisplayAware @NonNull ScreenshotHelper screenshotHelper,
-            @NonNull ActionsDialogLiteDelegate.Factory delegateFactory) {
+            @NonNull ActionsDialogLiteDelegate.Factory delegateFactory,
+            @NonNull RestartModeSheet restartModeSheet) {
         mContext = context;
         mWindowManagerFuncs = windowManagerFuncs;
         mAudioManager = audioManager;
@@ -454,6 +457,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         mPowerManager = powerManager;
         mPackageManager = packageManager;
         mDelegateFactory = delegateFactory;
+        mRestartModeSheet = restartModeSheet;
         mTranslucentPowerMenu =
                 resources.getBoolean(
                         com.android.systemui.res.R.bool.config_translucentStandalonePowerMenu);
@@ -1092,12 +1096,8 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 return false;
             }
             mUiEventLogger.log(GlobalActionsEvent.GA_REBOOT_LONG_PRESS);
-            if (!mUserManager.hasUserRestrictionForUser(UserManager.DISALLOW_SAFE_BOOT,
-                    mUserTracker.getUserHandle())) {
-                mWindowManagerFuncs.reboot(true);
-                return true;
-            }
-            return false;
+            mRestartModeSheet.show();
+            return true;
         }
 
         @Override
