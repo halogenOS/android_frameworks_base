@@ -5,15 +5,16 @@
 
 package com.android.server.graphics.fonts;
 
+import static com.android.server.fontstores.FontStoreFiles.createAppReadableDir;
+import static com.android.server.fontstores.FontStoreFiles.deleteTree;
+import static com.android.server.fontstores.FontStoreFiles.sha256DigestOf;
+import static com.android.server.fontstores.FontStoreFiles.writeAppReadableFile;
+
 import android.annotation.NonNull;
 import android.os.FileUtils;
-import android.system.ErrnoException;
-import android.system.Os;
-import android.util.PackageUtils;
 import android.util.Slog;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -39,10 +40,6 @@ final class FontPackageCopies {
 
     /** Created by init, readable by every app, written by system_server only. */
     private static final File COPIES_DIR = new File("/data/fonts/packages");
-
-    /** Lets every app open a copied file by path, without listing the directories. */
-    private static final int DIR_MODE = FileUtils.S_IRWXU | FileUtils.S_IXGRP | FileUtils.S_IXOTH;
-    private static final int FILE_MODE = FileUtils.S_IRUSR | FileUtils.S_IRGRP | FileUtils.S_IROTH;
 
     /** The font files copied from one APK, and the directory that holds them. */
     record Copy(@NonNull File dir, @NonNull List<File> fontFiles) {}
@@ -130,12 +127,7 @@ final class FontPackageCopies {
             description.append(entry.getName()).append('\0').append(entry.getSize()).append('\0')
                     .append(entry.getCrc()).append('\0');
         }
-        final String key = PackageUtils.computeSha256Digest(
-                description.toString().getBytes(StandardCharsets.UTF_8));
-        if (key == null) {
-            throw new IOException("SHA-256 is unavailable");
-        }
-        return key;
+        return sha256DigestOf(description.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     /** Whether every font file of {@code entries} is in {@code copyDir}, at its full size. */
@@ -155,39 +147,12 @@ final class FontPackageCopies {
         deleteTree(tempDir);
         createAppReadableDir(tempDir);
         for (ZipEntry entry : entries) {
-            final File file = new File(tempDir, getFileName(entry));
-            try (InputStream in = apk.getInputStream(entry);
-                    FileOutputStream out = new FileOutputStream(file)) {
-                FileUtils.copy(in, out);
-                out.getFD().sync();
+            try (InputStream in = apk.getInputStream(entry)) {
+                writeAppReadableFile(new File(tempDir, getFileName(entry)), in);
             }
-            chmod(file, FILE_MODE);
         }
         if (!tempDir.renameTo(copyDir)) {
             throw new IOException("Failed to rename " + tempDir + " to " + copyDir);
-        }
-    }
-
-    /** Creates {@code dir} unless it exists, with the mode that lets apps open the files in it. */
-    private static void createAppReadableDir(File dir) throws IOException {
-        if (!dir.mkdir() && !dir.isDirectory()) {
-            throw new IOException("Failed to create " + dir);
-        }
-        chmod(dir, DIR_MODE);
-    }
-
-    private static void chmod(File file, int mode) throws IOException {
-        try {
-            Os.chmod(file.getPath(), mode);
-        } catch (ErrnoException e) {
-            throw e.rethrowAsIOException();
-        }
-    }
-
-    /** Deletes {@code file} with everything in it, and logs a failure. */
-    private static void deleteTree(File file) {
-        if (!FileUtils.deleteContentsAndDir(file) && file.exists()) {
-            Slog.w(TAG, "Failed to delete " + file);
         }
     }
 }

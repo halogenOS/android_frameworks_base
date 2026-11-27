@@ -37,12 +37,6 @@ interface IFontManager {
     int updateFontFallbacks(in List<FontUpdateRequest> fallbackRequests);
 
     @EnforcePermission("INSTALL_CUSTOM_FONTS")
-    int installCustomFontFile(in ParcelFileDescriptor fd);
-
-    @EnforcePermission("INSTALL_CUSTOM_FONTS")
-    int installCustomFontFamily(in List<FontUpdateRequest> familyRequests);
-
-    @EnforcePermission("INSTALL_CUSTOM_FONTS")
     int removeCustomFontFamily(String familyName);
 
     @EnforcePermission("INSTALL_CUSTOM_FONTS")
@@ -59,9 +53,6 @@ interface IFontManager {
 
     @EnforcePermission("INSTALL_CUSTOM_FONTS")
     @nullable String getDefaultFontFamily();
-
-    @EnforcePermission("INSTALL_CUSTOM_FONTS")
-    String installCustomFontFamilyFromFile(in ParcelFileDescriptor fd);
 
     @EnforcePermission("INSTALL_CUSTOM_FONTS")
     List<String> installCustomFontFamilyFromFiles(in List<ParcelFileDescriptor> fds);

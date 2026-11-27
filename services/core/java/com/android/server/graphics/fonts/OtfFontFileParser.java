@@ -29,6 +29,8 @@ import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
 
+import com.android.server.fontstores.FontFileContents;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -44,16 +46,6 @@ import java.util.Set;
         ByteBuffer buffer = mmap(file);
         try {
             return FontFileUtil.getPostScriptName(buffer, 0);
-        } finally {
-            unmap(buffer);
-        }
-    }
-
-    @Override
-    public String getFamilyName(File file) throws IOException {
-        ByteBuffer buffer = mmap(file);
-        try {
-            return FontFileUtil.getFamilyName(buffer, 0);
         } finally {
             unmap(buffer);
         }
@@ -128,18 +120,19 @@ import java.util.Set;
         }
     }
 
-    /** Reads the font map entry of the font file at {@code file}. */
-    static FontConfig.Font readFont(File file) throws IOException {
+    /** Reads the family name and the font map entry of the font file at {@code file}. */
+    static FontFileContents readFontFile(File file) throws IOException {
         final ByteBuffer buffer = mmap(file);
         try {
             final String postScriptName = FontFileUtil.getPostScriptName(buffer, 0);
             if (postScriptName == null) {
                 throw new IOException("PostScript name missing from font: " + file);
             }
-            return new FontConfig.Font(file, null /* originalFile */, postScriptName,
-                    FontFileUtil.readFontStyle(buffer), 0 /* index */,
-                    "" /* fontVariationSettings */, null /* fontFamilyName */,
-                    readVarTypeAxes(buffer));
+            return new FontFileContents(FontFileUtil.getFamilyName(buffer, 0),
+                    new FontConfig.Font(file, null /* originalFile */, postScriptName,
+                            FontFileUtil.readFontStyle(buffer), 0 /* index */,
+                            "" /* fontVariationSettings */, null /* fontFamilyName */,
+                            readVarTypeAxes(buffer)));
         } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
             // FontFileUtil reports malformed font data through these.
             throw new IOException("Malformed font: " + file, e);

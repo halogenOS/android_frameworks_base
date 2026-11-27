@@ -284,6 +284,7 @@ java_library_static {
         "android.bpfprogs.flags-aconfig-java",
         "services.signal-collector-manager-internal",
         "services.runtimeappoverlay",
+        "services.fontstores",
         "android.content.flags-aconfig-java",
         "trust_token",
         "ambientcontext_flags_lib",
