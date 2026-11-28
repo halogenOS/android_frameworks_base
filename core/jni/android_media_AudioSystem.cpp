@@ -21,6 +21,7 @@
 #include <atomic>
 #define LOG_TAG "AudioSystem-JNI"
 #include <android-base/properties.h>
+#include <android-base/unique_fd.h>
 #include <android/binder_ibinder_jni.h>
 #include <android/binder_libbinder.h>
 #include <android/media/AudioVibratorInfo.h>
@@ -32,6 +33,7 @@
 #include <android_os_Parcel.h>
 #include <audiomanager/AudioManager.h>
 #include <binder/IBinder.h>
+#include <fcntl.h>
 #include <jni.h>
 #include <media/AidlConversion.h>
 #include <media/AudioContainers.h>
@@ -229,6 +231,8 @@ static struct {
     jmethodID postRoutingUpdatedFromNative;
     jmethodID postVolRangeInitReqFromNative;
     jmethodID postDeviceFormatRequestFromNative;
+    jmethodID postAppSinkDeviceAddedFromNative;
+    jmethodID postAppSinkDeviceRemovedFromNative;
 } gAudioPolicyEventHandlerMethods;
 
 jclass gListClass;
@@ -2133,6 +2137,133 @@ jint nativeAudioConfigToJavaAudioFormat(JNIEnv *env, const audio_config_t *nConf
     return AUDIO_JAVA_SUCCESS;
 }
 
+static jobject duplicateToParcelFileDescriptor(JNIEnv *env, int fd) {
+    base::unique_fd duplicate(fcntl(fd, F_DUPFD_CLOEXEC, 0));
+    if (!duplicate.ok()) {
+        ALOGE("Failed to duplicate fd %d: %s", fd, strerror(errno));
+        return nullptr;
+    }
+    ScopedLocalRef<jobject> jFileDescriptor(env, jniCreateFileDescriptor(env, duplicate.get()));
+    if (jFileDescriptor.get() == nullptr) {
+        return nullptr;
+    }
+    jobject jParcelFileDescriptor = newParcelFileDescriptor(env, jFileDescriptor.get());
+    if (jParcelFileDescriptor != nullptr) {
+        (void)duplicate.release();
+    }
+    return jParcelFileDescriptor;
+}
+
+// Returns the device as AudioDeviceAttributes, or null with no exception pending.
+static ScopedLocalRef<jobject> createAppSinkDeviceAttributes(JNIEnv *env,
+                                                             const AudioDeviceTypeAddr& device) {
+    jobject jDevice = nullptr;
+    jint jStatus = createAudioDeviceAttributesFromNative(env, &jDevice, &device);
+    ScopedLocalRef<jobject> jDeviceRef(env, jDevice);
+    if (jStatus != AUDIO_JAVA_SUCCESS || jDeviceRef == nullptr) {
+        ALOGE("Failed to create the AudioDeviceAttributes of app sink device %s",
+              device.toString().c_str());
+        env->ExceptionClear();
+        jDeviceRef.reset();
+    }
+    return jDeviceRef;
+}
+
+// Returns the registration id as a Java string, or null with no exception pending.
+static ScopedLocalRef<jstring> createRegistrationIdString(JNIEnv *env, const String8& regId) {
+    ScopedLocalRef<jstring> jRegId(env, env->NewStringUTF(regId.c_str()));
+    if (jRegId == nullptr) {
+        ALOGE("Failed to create the Java string of registration id %s", regId.c_str());
+        env->ExceptionClear();
+    }
+    return jRegId;
+}
+
+// Hands the added device and a duplicate of its ring to Java. Returns false when Java did not
+// receive them, with no exception pending.
+static bool reportAppSinkDeviceAdded(JNIEnv *env, const String8& regId, uid_t uid,
+                                     const AudioDeviceTypeAddr& device, int ringFd) {
+    ScopedLocalRef<jobject> jDevice = createAppSinkDeviceAttributes(env, device);
+    if (jDevice == nullptr) {
+        return false;
+    }
+    ScopedLocalRef<jstring> jRegId = createRegistrationIdString(env, regId);
+    if (jRegId == nullptr) {
+        return false;
+    }
+    ScopedLocalRef<jobject> jRing(env, duplicateToParcelFileDescriptor(env, ringFd));
+    if (jRing == nullptr) {
+        ALOGE("Failed to hand on the ring of app sink device %s", device.toString().c_str());
+        env->ExceptionClear();
+        return false;
+    }
+    ScopedLocalRef<jclass> clazz(env, env->FindClass(kClassPathName));
+    env->CallStaticVoidMethod(clazz.get(),
+                              gAudioPolicyEventHandlerMethods.postAppSinkDeviceAddedFromNative,
+                              jRegId.get(), static_cast<jint>(uid), jDevice.get(), jRing.get());
+    if (env->ExceptionCheck()) {
+        ALOGE("An exception occurred while reporting an added app sink device.");
+        env->ExceptionClear();
+        return false;
+    }
+    return true;
+}
+
+static void android_media_AudioSystem_app_sink_device_added_callback(
+        const String8& regId, uid_t uid, const AudioDeviceTypeAddr& device,
+        const audio_config_base_t& /*config*/, int ringFd) {
+    JNIEnv *env = AndroidRuntime::getJNIEnv();
+    if (env != NULL && reportAppSinkDeviceAdded(env, regId, uid, device, ringFd)) {
+        return;
+    }
+    ALOGE("Releasing app sink device %s of uid %u, it could not be reported",
+          device.toString().c_str(), uid);
+    if (status_t status = AudioSystem::releaseAppSinkDevice(device); status != NO_ERROR) {
+        ALOGE("Failed to release app sink device %s: %s", device.toString().c_str(),
+              statusToString(status).c_str());
+    }
+}
+
+static void android_media_AudioSystem_app_sink_device_removed_callback(
+        const String8& regId, const AudioDeviceTypeAddr& device) {
+    JNIEnv *env = AndroidRuntime::getJNIEnv();
+    if (env == NULL) {
+        return;
+    }
+
+    ScopedLocalRef<jobject> jDevice = createAppSinkDeviceAttributes(env, device);
+    if (jDevice == nullptr) {
+        return;
+    }
+    ScopedLocalRef<jstring> jRegId = createRegistrationIdString(env, regId);
+    if (jRegId == nullptr) {
+        return;
+    }
+    ScopedLocalRef<jclass> clazz(env, env->FindClass(kClassPathName));
+    env->CallStaticVoidMethod(clazz.get(),
+                              gAudioPolicyEventHandlerMethods.postAppSinkDeviceRemovedFromNative,
+                              jRegId.get(), jDevice.get());
+    if (env->ExceptionCheck()) {
+        ALOGW("An exception occurred while reporting a removed app sink device.");
+        env->ExceptionClear();
+    }
+}
+
+static void android_media_AudioSystem_registerAppSinkDeviceCallbacks(JNIEnv *env, jobject thiz) {
+    AudioSystem::setAppSinkDeviceCallbacks(android_media_AudioSystem_app_sink_device_added_callback,
+                                           android_media_AudioSystem_app_sink_device_removed_callback);
+}
+
+static jint android_media_AudioSystem_releaseAppSinkDevice(JNIEnv *env, jobject thiz,
+                                                           jobject jDevice) {
+    AudioDeviceTypeAddr device;
+    jint jStatus = createAudioDeviceTypeAddrFromJava(env, &device, jDevice);
+    if (jStatus != AUDIO_JAVA_SUCCESS) {
+        return jStatus;
+    }
+    return nativeToJavaStatus(AudioSystem::releaseAppSinkDevice(device));
+}
+
 jint convertAudioMixerAttributesToNative(JNIEnv *env, const jobject jAudioMixerAttributes,
                                          audio_mixer_attributes_t *nMixerAttributes) {
     ScopedLocalRef<jobject> jFormat(env,
@@ -3566,6 +3697,10 @@ static const JNINativeMethod gMethods[] = {
                                        android_media_AudioSystem_registerVolRangeInitReqCallback),
         MAKE_JNI_NATIVE_METHOD_AUTOSIG("native_register_device_format_request_callback",
                                        android_media_AudioSystem_registerDeviceFormatRequestCallback),
+        MAKE_JNI_NATIVE_METHOD_AUTOSIG("native_register_app_sink_device_callbacks",
+                                       android_media_AudioSystem_registerAppSinkDeviceCallbacks),
+        MAKE_JNI_NATIVE_METHOD("releaseAppSinkDevice", "(Landroid/media/AudioDeviceAttributes;)I",
+                               android_media_AudioSystem_releaseAppSinkDevice),
         MAKE_AUDIO_SYSTEM_METHOD(systemReady),
         MAKE_AUDIO_SYSTEM_METHOD(getStreamVolumeDB),
         MAKE_JNI_NATIVE_METHOD("native_get_offload_support", "(IILjava/lang/Object;I)I",
@@ -3829,6 +3964,15 @@ int register_android_media_AudioSystem(JNIEnv *env)
     gAudioPolicyEventHandlerMethods.postDeviceFormatRequestFromNative =
             GetStaticMethodIDOrDie(env, env->FindClass(kClassPathName),
                     "deviceFormatRequestCallbackFromNative", "(ILjava/lang/String;III)V");
+    gAudioPolicyEventHandlerMethods.postAppSinkDeviceAddedFromNative =
+            GetStaticMethodIDOrDie(env, env->FindClass(kClassPathName),
+                    "appSinkDeviceAddedCallbackFromNative",
+                    "(Ljava/lang/String;ILandroid/media/AudioDeviceAttributes;"
+                    "Landroid/os/ParcelFileDescriptor;)V");
+    gAudioPolicyEventHandlerMethods.postAppSinkDeviceRemovedFromNative =
+            GetStaticMethodIDOrDie(env, env->FindClass(kClassPathName),
+                    "appSinkDeviceRemovedCallbackFromNative",
+                    "(Ljava/lang/String;Landroid/media/AudioDeviceAttributes;)V");
 
     jclass audioMixClass = FindClassOrDie(env, "android/media/audiopolicy/AudioMix");
     gAudioMixClass = MakeGlobalRefOrDie(env, audioMixClass);

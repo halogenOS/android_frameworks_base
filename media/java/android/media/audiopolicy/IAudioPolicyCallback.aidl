@@ -15,7 +15,9 @@
 
 package android.media.audiopolicy;
 
+import android.media.AudioDeviceAttributes;
 import android.media.AudioFocusInfo;
+import android.os.ParcelFileDescriptor;
 
 /**
  * @hide
@@ -31,6 +33,10 @@ oneway interface IAudioPolicyCallback {
 
     // callback for mix activity status update
     void notifyMixStateUpdate(in String regId, int state);
+
+    void notifyAppSinkDeviceAdded(int uid, in AudioDeviceAttributes device,
+            in ParcelFileDescriptor ring);
+    void notifyAppSinkDeviceRemoved(in AudioDeviceAttributes device);
 
     // callback for volume events
     void notifyVolumeAdjust(int adjustment);

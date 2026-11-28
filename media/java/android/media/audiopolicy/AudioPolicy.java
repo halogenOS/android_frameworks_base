@@ -22,6 +22,7 @@ import static android.media.audio.Flags.audioPolicyBuildersApi;
 import static android.media.audiopolicy.Flags.FLAG_ENABLE_FADE_MANAGER_CONFIGURATION;
 
 import android.Manifest;
+import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
@@ -37,6 +38,7 @@ import android.content.AttributionSource;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFocusInfo;
 import android.media.AudioFormat;
@@ -52,6 +54,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.Message;
+import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.util.Log;
@@ -67,6 +70,7 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.Executor;
 
 /**
  * @hide
@@ -135,6 +139,9 @@ public class AudioPolicy {
 
     private final MediaProjection mProjection;
 
+    @Nullable private final Executor mAppSinkDeviceExecutor;
+    @Nullable private final AppSinkDeviceCallback mAppSinkDeviceCallback;
+
     /** @hide */
     public AudioPolicyConfig getConfig() { return mConfig; }
     /** @hide */
@@ -168,7 +175,9 @@ public class AudioPolicy {
     private AudioPolicy(AudioPolicyConfig config, Context context, Looper looper,
             AudioPolicyFocusListener fl, AudioPolicyStatusListener sl,
             boolean isFocusPolicy, boolean isTestFocusPolicy,
-            AudioPolicyVolumeCallback vc, @Nullable MediaProjection projection) {
+            AudioPolicyVolumeCallback vc, @Nullable MediaProjection projection,
+            @Nullable Executor appSinkDeviceExecutor,
+            @Nullable AppSinkDeviceCallback appSinkDeviceCallback) {
         mConfig = config;
         mStatus = POLICY_STATUS_UNREGISTERED;
         mContext = context;
@@ -187,6 +196,8 @@ public class AudioPolicy {
         mIsTestFocusPolicy = isTestFocusPolicy;
         mVolCb = vc;
         mProjection = projection;
+        mAppSinkDeviceExecutor = appSinkDeviceExecutor;
+        mAppSinkDeviceCallback = appSinkDeviceCallback;
     }
 
     /**
@@ -203,6 +214,8 @@ public class AudioPolicy {
         private boolean mIsTestFocusPolicy = false;
         private AudioPolicyVolumeCallback mVolCb;
         private MediaProjection mProjection;
+        private Executor mAppSinkDeviceExecutor;
+        private AppSinkDeviceCallback mAppSinkDeviceCallback;
 
         /**
          * Constructs a new Builder with no audio mixes.
@@ -329,12 +342,29 @@ public class AudioPolicy {
         }
 
         /**
+         * Sets the callback that receives the devices of the mixes with per-app direct outputs,
+         * see {@link AudioMix.Builder#setPerAppDirectOutputs(boolean)}.
+         * @param executor the executor on which the callback runs
+         * @param callback the callback
+         * @return the same Builder instance.
+         */
+        @NonNull
+        public Builder setAppSinkDeviceCallback(@NonNull @CallbackExecutor Executor executor,
+                @NonNull AppSinkDeviceCallback callback) {
+            mAppSinkDeviceExecutor = Objects.requireNonNull(executor);
+            mAppSinkDeviceCallback = Objects.requireNonNull(callback);
+            return this;
+        }
+
+        /**
          * Combines all of the attributes that have been set on this {@code Builder} and returns a
          * new {@link AudioPolicy} object.
          * @return a new {@code AudioPolicy} object.
          * @throws IllegalStateException if there is no
          *     {@link AudioPolicy.AudioPolicyStatusListener} but the policy was configured
          *     as an audio focus policy with {@link #setIsAudioFocusPolicy(boolean)}.
+         * @throws IllegalArgumentException if a mix has per-app direct outputs but no
+         *     {@link AppSinkDeviceCallback} was set.
          */
         @NonNull
         public AudioPolicy build() {
@@ -348,9 +378,12 @@ public class AudioPolicy {
                 throw new IllegalStateException("Cannot be a focus policy without "
                         + "an AudioPolicyFocusListener");
             }
+            for (AudioMix mix : mMixes) {
+                checkAppSinkDeviceCallbackSetFor(mix, mAppSinkDeviceCallback);
+            }
             return new AudioPolicy(new AudioPolicyConfig(mMixes), mContext, mLooper,
                     mFocusListener, mStatusListener, mIsFocusPolicy, mIsTestFocusPolicy,
-                    mVolCb, mProjection);
+                    mVolCb, mProjection, mAppSinkDeviceExecutor, mAppSinkDeviceCallback);
         }
     }
 
@@ -383,6 +416,7 @@ public class AudioPolicy {
                 if (mix == null) {
                     throw new IllegalArgumentException("Illegal null AudioMix in attachMixes");
                 } else {
+                    checkAppSinkDeviceCallbackSetFor(mix, mAppSinkDeviceCallback);
                     if (android.permission.flags.Flags.deviceAwarePermissionApisEnabled()) {
                         mix.setVirtualDeviceId(getAttributionSource(mContext).getDeviceId());
                     }
@@ -837,6 +871,14 @@ public class AudioPolicy {
             return ActivityManager.getService().checkPermission(permission, pid, uid);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
+        }
+    }
+
+    private static void checkAppSinkDeviceCallbackSetFor(@NonNull AudioMix mix,
+            @Nullable AppSinkDeviceCallback callback) {
+        if (mix.hasPerAppDirectOutputs() && callback == null) {
+            throw new IllegalArgumentException("Invalid AudioMix: per-app direct outputs need "
+                    + "an AppSinkDeviceCallback, set with Builder.setAppSinkDeviceCallback");
         }
     }
 
@@ -1309,6 +1351,38 @@ public class AudioPolicy {
         public void onMixStateUpdate(AudioMix mix) {}
     }
 
+    /**
+     * Callback for the devices of the mixes with per-app direct outputs, see
+     * {@link AudioMix.Builder#setPerAppDirectOutputs(boolean)}. Each added device is removed
+     * once while the policy stays registered. Unregistering the policy ends all its devices
+     * without further calls.
+     */
+    public interface AppSinkDeviceCallback {
+        /**
+         * Called when an app plays on a direct output of its own. The app writes its frames,
+         * unchanged, to the shared-memory ring {@code ring}, and waits while the ring is full.
+         * <p>
+         * The header of the ring states the sample rate, encoding and channel mask the output
+         * was opened in, and is the only statement of them: {@link AudioFormat} has no encoding
+         * for every format an output can take, such as 8.24 fixed point. Its layout is that of
+         * {@code AppSinkRingHeader} in frameworks/av media/libaudiohal/appsink/AppSinkRingWriter.h.
+         * @param uid the uid of the app
+         * @param device the device of the app's output, which identifies it in
+         *     {@link #onAppSinkDeviceRemoved(AudioDeviceAttributes)}
+         * @param ring the ring, which the callback owns and closes once the device is removed
+         */
+        void onAppSinkDeviceAdded(int uid, @NonNull AudioDeviceAttributes device,
+                @NonNull ParcelFileDescriptor ring);
+
+        /**
+         * Called when the output on {@code device} is closed: the app stopped playing on it, its
+         * mix was detached, or the audio server restarted. Nothing writes to its ring any more.
+         * @param device the device given to
+         *     {@link #onAppSinkDeviceAdded(int, AudioDeviceAttributes, ParcelFileDescriptor)}
+         */
+        void onAppSinkDeviceRemoved(@NonNull AudioDeviceAttributes device);
+    }
+
     public static abstract class AudioPolicyFocusListener {
         public void onAudioFocusGrant(AudioFocusInfo afi, int requestResult) {}
         public void onAudioFocusLoss(AudioFocusInfo afi, boolean wasNotified) {}
@@ -1403,6 +1477,17 @@ public class AudioPolicy {
                     }
                 }
             }
+        }
+
+        public void notifyAppSinkDeviceAdded(int uid, AudioDeviceAttributes device,
+                ParcelFileDescriptor ring) {
+            Binder.withCleanCallingIdentity(() -> mAppSinkDeviceExecutor.execute(() ->
+                    mAppSinkDeviceCallback.onAppSinkDeviceAdded(uid, device, ring)));
+        }
+
+        public void notifyAppSinkDeviceRemoved(AudioDeviceAttributes device) {
+            Binder.withCleanCallingIdentity(() -> mAppSinkDeviceExecutor.execute(() ->
+                    mAppSinkDeviceCallback.onAppSinkDeviceRemoved(device)));
         }
 
         public void notifyVolumeAdjust(int adjustment) {

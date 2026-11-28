@@ -9349,6 +9349,11 @@ package android.media.audiopolicy {
     field public static final int POLICY_STATUS_UNREGISTERED = 1; // 0x1
   }
 
+  public static interface AudioPolicy.AppSinkDeviceCallback {
+    method public void onAppSinkDeviceAdded(int, @NonNull android.media.AudioDeviceAttributes, @NonNull android.os.ParcelFileDescriptor);
+    method public void onAppSinkDeviceRemoved(@NonNull android.media.AudioDeviceAttributes);
+  }
+
   public abstract static class AudioPolicy.AudioPolicyFocusListener {
     ctor public AudioPolicy.AudioPolicyFocusListener();
     method public void onAudioFocusAbandon(android.media.AudioFocusInfo);
@@ -9372,6 +9377,7 @@ package android.media.audiopolicy {
     ctor public AudioPolicy.Builder(android.content.Context);
     method @NonNull public android.media.audiopolicy.AudioPolicy.Builder addMix(@NonNull android.media.audiopolicy.AudioMix) throws IllegalArgumentException;
     method @NonNull public android.media.audiopolicy.AudioPolicy build();
+    method @NonNull public android.media.audiopolicy.AudioPolicy.Builder setAppSinkDeviceCallback(@NonNull java.util.concurrent.Executor, @NonNull android.media.audiopolicy.AudioPolicy.AppSinkDeviceCallback);
     method public void setAudioPolicyFocusListener(android.media.audiopolicy.AudioPolicy.AudioPolicyFocusListener);
     method public void setAudioPolicyStatusListener(android.media.audiopolicy.AudioPolicy.AudioPolicyStatusListener);
     method @NonNull public android.media.audiopolicy.AudioPolicy.Builder setAudioPolicyVolumeCallback(@NonNull android.media.audiopolicy.AudioPolicy.AudioPolicyVolumeCallback);
