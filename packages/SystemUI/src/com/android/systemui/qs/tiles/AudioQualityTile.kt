@@ -105,7 +105,7 @@ constructor(
                         .flatMapLatest { device ->
                             device?.let {
                                 audioQualityClient.qualityFlow(it).map { quality ->
-                                    ActiveHeadset(it, quality)
+                                    ActiveHeadset(it, quality?.takeIf(AudioQuality::isConnected))
                                 }
                             } ?: flowOf(null)
                         }

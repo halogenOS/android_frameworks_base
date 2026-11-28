@@ -72,8 +72,10 @@ class AudioQualityServiceClient(private val context: Context, private val scope:
 
     /**
      * [Flow] of the audio quality reported for [device]: the current quality first, then every
-     * change. It sends null until [device] reports an A2DP codec status, while Bluetooth is off,
-     * and while the service is not connected.
+     * change. While [device] is not connected, the quality comes from the last connection, with
+     * [AudioQuality.isConnected] false. It sends null while the stack has neither an A2DP codec
+     * status for [device] from a connection nor a stored one, while Bluetooth is off, and while the
+     * service is not connected.
      */
     fun qualityFlow(device: BluetoothDevice): Flow<AudioQuality?> =
         shareForDevice(qualityFlows, device) { it.qualityFlow(device, context.attributionSource) }
