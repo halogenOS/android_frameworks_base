@@ -689,6 +689,7 @@ public class SettingsBackupTest {
                  Settings.Secure.CONTENT_CAPTURE_ENABLED,
                  Settings.Secure.CONTEXTUAL_SEARCH_PACKAGE,
                  Settings.Secure.CONTEXTUAL_MODE_SYNC_ENABLED,
+                 Settings.Secure.CUSTOM_FONT_FAMILY, // Restore-only, moves to CUSTOM_FONT_SELECTION
                  Settings.Secure.DEFAULT_INPUT_METHOD,
                  Settings.Secure.DEFAULT_DEVICE_INPUT_METHOD,
                  Settings.Secure.DEVICE_PAIRED,

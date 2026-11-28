@@ -76,5 +76,5 @@
         android:textAllCaps="false"
         android:textSize="14sp"
         android:textFontWeight="500"
-        android:fontFamily="google-sans" />
+        android:fontFamily="@*android:string/config_buttonFontFamily" />
 </RelativeLayout>

@@ -11,7 +11,24 @@
 
     <java-symbol type="array" name="config_indicatorExemptedPackageNames" />
 
-  <java-symbol type="string" name="config_defaultFontPackage" />
+  <java-symbol type="string" name="config_defaultFontPackageDisplay" />
+  <java-symbol type="string" name="config_defaultFontPackageHeadlines" />
+  <java-symbol type="string" name="config_defaultFontPackageTitles" />
+  <java-symbol type="string" name="config_defaultFontPackageLabels" />
+  <java-symbol type="string" name="config_defaultFontPackageBody" />
+  <java-symbol type="string" name="config_defaultFontPackageClock" />
+
+  <java-symbol type="string" name="font_use_case_display" />
+  <java-symbol type="string" name="font_use_case_headlines" />
+  <java-symbol type="string" name="font_use_case_titles" />
+  <java-symbol type="string" name="font_use_case_labels" />
+  <java-symbol type="string" name="font_use_case_body" />
+  <java-symbol type="string" name="font_use_case_clock" />
+
+  <java-symbol type="string" name="config_lightFontFamily" />
+  <java-symbol type="string" name="config_regularFontFamily" />
+  <java-symbol type="string" name="config_buttonFontFamily" />
+  <java-symbol type="string" name="config_condensedButtonFontFamily" />
 
   <!-- Font family aliases for per-user custom font theming -->
   <java-symbol type="string" name="config_fontFamilyAlias_sans_serif" />
@@ -37,6 +54,8 @@
   <java-symbol type="string" name="config_fontFamilyAlias_variable_display_medium_emphasized" />
   <java-symbol type="string" name="config_fontFamilyAlias_variable_display_small" />
   <java-symbol type="string" name="config_fontFamilyAlias_variable_display_small_emphasized" />
+  <java-symbol type="string" name="config_fontFamilyAlias_variable_display_small_emphasized_light" />
+  <java-symbol type="string" name="config_fontFamilyAlias_variable_display_small_emphasized_narrow" />
   <java-symbol type="string" name="config_fontFamilyAlias_variable_headline_large" />
   <java-symbol type="string" name="config_fontFamilyAlias_variable_headline_large_emphasized" />
   <java-symbol type="string" name="config_fontFamilyAlias_variable_headline_medium" />

@@ -46,14 +46,5 @@ interface IFontManager {
     Map getCustomFontFamilyDisplayNames();
 
     @EnforcePermission("INSTALL_CUSTOM_FONTS")
-    int setActiveCustomFontFamily(@nullable String familyName);
-
-    @EnforcePermission("INSTALL_CUSTOM_FONTS")
-    @nullable String getActiveCustomFontFamily();
-
-    @EnforcePermission("INSTALL_CUSTOM_FONTS")
-    @nullable String getDefaultFontFamily();
-
-    @EnforcePermission("INSTALL_CUSTOM_FONTS")
     List<String> installCustomFontFamilyFromFiles(in List<ParcelFileDescriptor> fds);
 }

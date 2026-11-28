@@ -140,7 +140,7 @@
 
     <style name="TextAppearance.QS.SegmentedButton">
         <item name="android:textSize">16sp</item>
-        <item name="android:fontFamily">@*android:string/config_bodyFontFamilyMedium</item>
+        <item name="android:fontFamily">@*android:string/config_buttonFontFamily</item>
     </style>
 
     <style name="TextAppearance.QS.DataUsage">
@@ -371,7 +371,7 @@
     </style>
 
     <style name="AuthCredentialContentViewMoreOptionsButtonStyle" parent="TextAppearance.Material3.LabelLarge">
-        <item name="android:fontFamily">@*android:string/config_bodyFontFamilyMedium</item>
+        <item name="android:fontFamily">@*android:string/config_buttonFontFamily</item>
         <item name="android:background">@color/transparent</item>
         <item name="android:gravity">start</item>
         <item name="enforceTextAppearance">false</item>
@@ -384,7 +384,7 @@
     </style>
 
     <style name="AuthCredentialNegativeButtonStyle" parent="TextAppearance.Material3.LabelLarge">
-        <item name="android:fontFamily">@*android:string/config_bodyFontFamilyMedium</item>
+        <item name="android:fontFamily">@*android:string/config_buttonFontFamily</item>
         <item name="android:background">@color/transparent</item>
         <item name="android:textColor">@color/materialColorPrimary</item>
     </style>
@@ -777,7 +777,8 @@
     </style>
 
     <style name="TextAppearance.NotificationInfo.Button">
-        <item name="android:fontFamily">variable-title-small-emphasized</item>
+        <item name="android:fontFamily">@*android:string/config_buttonFontFamily</item>
+        <item name="android:textFontWeight">400</item>
 
         <item name="android:textColor">@color/materialColorPrimary</item>
 
@@ -831,7 +832,8 @@
     <style name="TextAppearance.NotificationImportanceButton">
         <item name="android:textSize">14sp</item>
 
-        <item name="android:fontFamily">variable-title-small-emphasized</item>
+        <item name="android:fontFamily">@*android:string/config_buttonFontFamily</item>
+        <item name="android:textFontWeight">400</item>
 
         <item name="android:textColor">@color/materialColorOnSurface</item>
 
@@ -861,7 +863,8 @@
     <style
         name="TextAppearance.NotificationFooterButton"
         parent="@android:style/Widget.DeviceDefault.Button.Borderless">
-        <item name="android:fontFamily">variable-title-medium-emphasized</item>
+        <item name="android:fontFamily">@*android:string/config_buttonFontFamily</item>
+        <item name="android:textFontWeight">400</item>
         <item name="android:textColor">@color/materialColorOnSurface</item>
         <item name="android:drawableTint">@color/materialColorOnSurface</item>
         <item name="android:textAllCaps">false</item>
@@ -887,7 +890,8 @@
 
     <style name="TextAppearance.NotificationMenuButtonText">
         <item name="android:textSize">@dimen/notification_importance_header_text</item>
-        <item name="android:fontFamily">@*android:string/config_headlineFontFamily</item>
+        <item name="android:fontFamily">@*android:string/config_buttonFontFamily</item>
+        <item name="android:textFontWeight">400</item>
         <item name="android:textColor">@color/materialColorOnSurface</item>
         <item name="android:gravity">center</item>
     </style>
@@ -952,7 +956,7 @@
         <item name="android:background">@drawable/qs_media_outline_button</item>
         <item name="android:textColor">@color/media_on_background</item>
         <item name="android:backgroundTint">@android:color/system_primary_dark</item>
-        <item name="android:fontFamily">@*android:string/config_headlineFontFamilyMedium</item>
+        <item name="android:fontFamily">@*android:string/config_buttonFontFamily</item>
         <item name="android:layout_gravity">center</item>
         <item name="android:singleLine">true</item>
     </style>
@@ -1078,7 +1082,8 @@
     <style name ="USBContaminant.UserAction">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:fontFamily">roboto-regular</item>
+        <item name="android:fontFamily">@*android:string/config_buttonFontFamily</item>
+        <item name="android:textFontWeight">400</item>
         <item name="android:paddingLeft">16dp</item>
         <item name="android:paddingTop">16dp</item>
         <item name="android:paddingRight">24dp</item>
@@ -1373,7 +1378,7 @@
         <item name="android:textColor">@color/qs_dialog_btn_filled_text_color</item>
         <item name="android:textSize">14sp</item>
         <item name="android:lineHeight">20sp</item>
-        <item name="android:fontFamily">@*android:string/config_bodyFontFamilyMedium</item>
+        <item name="android:fontFamily">@*android:string/config_buttonFontFamily</item>
         <item name="android:stateListAnimator">@null</item>
         <item name="android:minWidth">0dp</item>
         <item name="android:textAllCaps">false</item>
@@ -1604,7 +1609,7 @@
     </style>
 
     <style name="PermissionGrantButtonTextAppearance">
-        <item name="android:fontFamily">@*android:string/config_headlineFontFamilyMedium</item>
+        <item name="android:fontFamily">@*android:string/config_buttonFontFamily</item>
         <item name="android:textSize">14sp</item>
         <item name="android:textColor">@android:color/system_neutral1_900</item>
     </style>
@@ -1637,7 +1642,8 @@
     </style>
 
     <style name="TextAppearance.MagnificationSetting.EditButton">
-        <item name="android:fontFamily">google-sans</item>
+        <item name="android:fontFamily">@*android:string/config_buttonFontFamily</item>
+        <item name="android:textFontWeight">400</item>
         <item name="android:textColor">?androidprv:attr/colorAccent</item>
         <item name="android:textSize">@dimen/magnification_setting_text_size</item>
         <item name="android:lineHeight">@dimen/magnification_setting_button_line_height</item>
@@ -1645,7 +1651,8 @@
     </style>
 
     <style name="TextAppearance.MagnificationSetting.DoneButton">
-        <item name="android:fontFamily">google-sans</item>
+        <item name="android:fontFamily">@*android:string/config_buttonFontFamily</item>
+        <item name="android:textFontWeight">400</item>
         <item name="android:textColor">@color/materialColorOnSurface</item>
         <item name="android:textSize">@dimen/magnification_setting_text_size</item>
         <item name="android:lineHeight">@dimen/magnification_setting_button_line_height</item>

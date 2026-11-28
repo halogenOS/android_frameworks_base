@@ -276,6 +276,12 @@ filegroup {
     ],
 }
 
+filegroup {
+    name: "frameworks-base-core-res-custom_symbols.xml",
+    srcs: ["res/values/custom_symbols.xml"],
+    visibility: ["//frameworks/base/services/fontselection"],
+}
+
 // For packaging part of sdk-repo-platforms*.zip.
 genrule {
     name: "sdk_platforms_data_res",

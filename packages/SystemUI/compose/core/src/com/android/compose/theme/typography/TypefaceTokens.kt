@@ -33,6 +33,9 @@ internal class TypefaceTokens(typefaceNames: TypefaceNames) {
 
     private val brandFont = DeviceFontFamilyName(typefaceNames.brand)
     private val plainFont = DeviceFontFamilyName(typefaceNames.plain)
+    private val labelLargeFont = DeviceFontFamilyName("variable-label-large")
+    private val labelMediumFont = DeviceFontFamilyName("variable-label-medium")
+    private val labelSmallFont = DeviceFontFamilyName("variable-label-small")
 
     // Google Sans Flex emphasized styles
     private val displayLargeEmphasizedFont =
@@ -67,6 +70,9 @@ internal class TypefaceTokens(typefaceNames: TypefaceNames) {
             Font(plainFont, weight = WeightMedium),
             Font(plainFont, weight = WeightRegular),
         )
+    val labelLarge = withPlainFallback(labelLargeFont)
+    val labelMedium = withPlainFallback(labelMediumFont)
+    val labelSmall = withPlainFallback(labelSmallFont)
 
     val displayLargeEmphasized = FontFamily(Font(displayLargeEmphasizedFont))
     val displayMediumEmphasized = FontFamily(Font(displayMediumEmphasizedFont))
@@ -83,6 +89,14 @@ internal class TypefaceTokens(typefaceNames: TypefaceNames) {
     val labelLargeEmphasized = FontFamily(Font(labelLargeEmphasizedFont))
     val labelMediumEmphasized = FontFamily(Font(labelMediumEmphasizedFont))
     val labelSmallEmphasized = FontFamily(Font(labelSmallEmphasizedFont))
+
+    private fun withPlainFallback(font: DeviceFontFamilyName) =
+        FontFamily(
+            Font(font, weight = WeightMedium),
+            Font(font, weight = WeightRegular),
+            Font(plainFont, weight = WeightMedium),
+            Font(plainFont, weight = WeightRegular),
+        )
 }
 
 internal data class TypefaceNames

@@ -29,11 +29,17 @@
         <item>com.android.settings</item>
     </string-array>
 
-    <!-- Package name of the font package, preinstalled on the system image, that provides the
-         default font. FontManagerService applies it to every user without a chosen font through
-         a fabricated overlay. If empty, or if the named font package is not found on the system
-         image, the default is the stock font. -->
-    <string name="config_defaultFontPackage" translatable="false"></string>
+    <!-- Package names of the font packages, preinstalled on the system image, that provide the
+         default font of each font use case. FontManagerService applies them through a fabricated
+         overlay to the use cases a user picked no font for. If empty, or if the named font
+         package is not found on the system image, the use case draws in the font of body text,
+         and body text in the stock font. -->
+    <string name="config_defaultFontPackageDisplay" translatable="false"></string>
+    <string name="config_defaultFontPackageHeadlines" translatable="false"></string>
+    <string name="config_defaultFontPackageTitles" translatable="false"></string>
+    <string name="config_defaultFontPackageLabels" translatable="false"></string>
+    <string name="config_defaultFontPackageBody" translatable="false"></string>
+    <string name="config_defaultFontPackageClock" translatable="false"></string>
 
     <!-- Font family aliases for per-user custom font theming.
          Each entry maps a hardcoded font family name to itself by default.
@@ -68,6 +74,8 @@
     <string name="config_fontFamilyAlias_variable_display_medium_emphasized" translatable="false">variable-display-medium-emphasized</string>
     <string name="config_fontFamilyAlias_variable_display_small" translatable="false">variable-display-small</string>
     <string name="config_fontFamilyAlias_variable_display_small_emphasized" translatable="false">variable-display-small-emphasized</string>
+    <string name="config_fontFamilyAlias_variable_display_small_emphasized_light" translatable="false">variable-display-small-emphasized-light</string>
+    <string name="config_fontFamilyAlias_variable_display_small_emphasized_narrow" translatable="false">variable-display-small-emphasized-narrow</string>
 
     <!-- Variable-axis set: headline -->
     <string name="config_fontFamilyAlias_variable_headline_large" translatable="false">variable-headline-large</string>
@@ -137,6 +145,13 @@
 
     <!-- Name of a font family to use as regular font. For theming purpose. -->
     <string name="config_regularFontFamily" translatable="false">sans-serif-regular</string>
+
+    <!-- Name of a font family to use for the text of buttons. For theming purpose. -->
+    <string name="config_buttonFontFamily" translatable="false">sans-serif-medium</string>
+
+    <!-- Name of a font family to use for the text of condensed buttons, such as the buttons of watch themes. For
+         theming purpose. -->
+    <string name="config_condensedButtonFontFamily" translatable="false">sans-serif-condensed</string>
 
     <string name="config_dimOverlayPackage" translatable="false">custom.theme.black</string>
 

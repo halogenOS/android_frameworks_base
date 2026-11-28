@@ -126,7 +126,7 @@
                 android:background="@drawable/resolver_outlined_button_bg"
                 style="?android:attr/borderlessButtonStyle"
                 android:paddingHorizontal="16dp"
-                android:fontFamily="@android:string/config_headlineFontFamilyMedium"
+                android:fontFamily="@android:string/config_buttonFontFamily"
                 android:textAllCaps="false"
                 android:text="@string/activity_resolver_use_once"
             />
@@ -139,7 +139,7 @@
                 android:paddingHorizontal="16dp"
                 android:background="@drawable/resolver_button_bg"
                 style="?android:attr/borderlessButtonStyle"
-                android:fontFamily="@android:string/config_headlineFontFamilyMedium"
+                android:fontFamily="@android:string/config_buttonFontFamily"
                 android:textAllCaps="false"
                 android:textColor="@color/resolver_button_text"
                 android:text="@string/whichViewApplicationLabel"

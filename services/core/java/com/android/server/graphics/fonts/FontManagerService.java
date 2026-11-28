@@ -31,12 +31,10 @@ import android.os.Build;
 import android.os.ServiceSpecificException;
 import android.os.ParcelFileDescriptor;
 import android.os.ResultReceiver;
-import android.os.UserHandle;
 import android.os.SharedMemory;
 import android.os.ShellCallback;
 import android.system.ErrnoException;
 import android.text.FontConfig;
-import android.text.TextUtils;
 import android.util.AndroidException;
 import android.util.ArrayMap;
 import android.util.IndentingPrintWriter;
@@ -55,6 +53,9 @@ import com.android.server.SystemServerInitThreadPool;
 import com.android.server.om.OverlayManagerInternal;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.SystemService;
+import com.android.server.fontselection.FontSelectionService;
+import com.android.server.fontselection.FontUseCaseResources;
+import com.android.server.fontselection.StoredFontSelection;
 import com.android.server.fontstores.FontFileRefusal;
 import com.android.server.fontstores.FontFileStaging;
 import com.android.server.fontstores.InstallResult;
@@ -79,6 +80,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
+
+import custom.graphics.fonts.FontSelection;
+import custom.graphics.fonts.FontUseCase;
+import custom.graphics.fonts.IFontSelectionManager;
 
 /** A service for managing system fonts. */
 public final class FontManagerService extends IFontManager.Stub {
@@ -92,9 +98,12 @@ public final class FontManagerService extends IFontManager.Stub {
     @NonNull
     private volatile FontPackages mFontPackages = FontPackages.EMPTY;
 
-    /** The value of config_defaultFontPackage, or {@code null} when it is empty. */
-    @Nullable
-    private final String mDefaultFontPackage;
+    /** The default font package of each use case that configures one. */
+    @NonNull
+    private final Map<FontUseCase.Kind, String> mConfiguredDefaultFamilies;
+
+    @NonNull
+    private final StoredFontSelection mStoredFontSelection;
 
     @android.annotation.EnforcePermission(android.Manifest.permission.UPDATE_FONTS)
     @RequiresPermission(Manifest.permission.UPDATE_FONTS)
@@ -178,43 +187,14 @@ public final class FontManagerService extends IFontManager.Stub {
         }
     }
 
-    @android.annotation.EnforcePermission(android.Manifest.permission.INSTALL_CUSTOM_FONTS)
-    @Override
-    public int setActiveCustomFontFamily(@Nullable String familyName) {
-        super.setActiveCustomFontFamily_enforcePermission();
-        if (familyName != null && !isFontFamilyInstalled(familyName)) {
-            Slog.e(TAG, "Custom font family not installed: " + familyName);
-            return FontManager.RESULT_ERROR_FONT_NOT_FOUND;
-        }
-        final int userId = UserHandle.getCallingUserId();
-        if (!mUserFontOverlays.savePick(userId, familyName)) {
-            Slog.e(TAG, "Failed to save the font family picked by user " + userId);
-            return FontManager.RESULT_ERROR_FAILED_UPDATE_CONFIG;
-        }
-        return FontManager.RESULT_SUCCESS;
-    }
-
-    @android.annotation.EnforcePermission(android.Manifest.permission.INSTALL_CUSTOM_FONTS)
-    @Override
-    public @Nullable String getActiveCustomFontFamily() {
-        super.getActiveCustomFontFamily_enforcePermission();
-        return mUserFontOverlays.getInstalledPick(UserHandle.getCallingUserId());
-    }
-
-    @android.annotation.EnforcePermission(android.Manifest.permission.INSTALL_CUSTOM_FONTS)
-    @Override
-    public @Nullable String getDefaultFontFamily() {
-        super.getDefaultFontFamily_enforcePermission();
-        final String defaultFamily = getDefaultFontFamilyName();
-        if (defaultFamily != null) {
-            return defaultFamily;
-        }
-        String bodyFamily = mContext.getResources().getString(
-                com.android.internal.R.string.config_bodyFontFamily);
-        if (bodyFamily != null && !bodyFamily.isEmpty()) {
-            return bodyFamily;
-        }
-        return null;
+    /**
+     * The font selection of {@code userId} without the font families that are not installed,
+     * which count as not selected. The stored value stays, so the selection applies again once
+     * they are installed again.
+     */
+    private @NonNull FontSelection readInstalledFontSelection(int userId) {
+        return mStoredFontSelection.read(userId)
+                .withoutFamilies(family -> !isFontFamilyInstalled(family));
     }
 
     @android.annotation.EnforcePermission(android.Manifest.permission.INSTALL_CUSTOM_FONTS)
@@ -274,10 +254,12 @@ public final class FontManagerService extends IFontManager.Stub {
         }
     }
 
-    /** The font family of the default font package, or {@code null} for the stock font. */
-    private @Nullable String getDefaultFontFamilyName() {
-        return mDefaultFontPackage != null && mFontPackages.contains(mDefaultFontPackage)
-                ? mDefaultFontPackage : null;
+    /** The default font package of each use case whose package is present. */
+    private @NonNull Map<FontUseCase.Kind, String> getDefaultFamilies() {
+        final FontPackages fontPackages = mFontPackages;
+        return mConfiguredDefaultFamilies.entrySet().stream()
+                .filter(entry -> fontPackages.contains(entry.getValue()))
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 
     private static void closeFileDescriptors(@Nullable List<FontUpdateRequest> requests) {
@@ -340,6 +322,7 @@ public final class FontManagerService extends IFontManager.Stub {
                         }
                     });
             publishBinderService(Context.FONT_SERVICE, mService);
+            publishBinderService(IFontSelectionManager.DESCRIPTOR, mService.mFontSelectionService);
         }
 
 
@@ -438,6 +421,9 @@ public final class FontManagerService extends IFontManager.Stub {
     @NonNull
     private final UserFontOverlays mUserFontOverlays;
 
+    @NonNull
+    private final FontSelectionService mFontSelectionService;
+
     private FontManagerService(
             Context context, boolean safeMode, CompletableFuture<Void> serviceStarted) {
         if (safeMode) {
@@ -446,14 +432,18 @@ public final class FontManagerService extends IFontManager.Stub {
         }
         mContext = context;
         mIsSafeMode = safeMode;
-        mDefaultFontPackage = TextUtils.nullIfEmpty(context.getResources().getString(
-                com.android.internal.R.string.config_defaultFontPackage));
+        mConfiguredDefaultFamilies =
+                FontUseCaseResources.readConfiguredDefaultFamilies(context.getResources());
+        mStoredFontSelection = new StoredFontSelection(context.getContentResolver());
         mUserFontOverlays = new UserFontOverlays(context.getContentResolver(),
-                BackgroundThread.getHandler(),
+                context.getResources(), mStoredFontSelection, BackgroundThread.getHandler(),
                 LocalServices.getService(OverlayManagerInternal.class),
                 LocalServices.getService(ActivityManagerInternal.class),
                 LocalServices.getService(UserManagerInternal.class),
-                this::isFontFamilyInstalled, this::getDefaultFontFamilyName);
+                this::readInstalledFontSelection, this::getDefaultFamilies);
+        mFontSelectionService = new FontSelectionService(context, mStoredFontSelection,
+                this::readInstalledFontSelection, this::isFontFamilyInstalled,
+                this::getDefaultFamilies);
 
         if (Flags.useOptimizedBoottimeFontLoading()) {
             Slog.i(TAG, "Using optimized boot-time font loading.");
@@ -538,10 +528,12 @@ public final class FontManagerService extends IFontManager.Stub {
                 updateSerializedFontMap();
             }
         }
-        if (mDefaultFontPackage != null && getDefaultFontFamilyName() == null) {
-            Slog.e(TAG, "Using the stock font, as the default font package is missing: "
-                    + mDefaultFontPackage);
-        }
+        mConfiguredDefaultFamilies.forEach((kind, family) -> {
+            if (!mFontPackages.contains(family)) {
+                Slog.e(TAG, "Leaving out the default font of " + kind
+                        + ", as its font package is missing: " + family);
+            }
+        });
     }
 
     /**

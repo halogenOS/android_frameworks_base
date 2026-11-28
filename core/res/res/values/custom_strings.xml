@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-FileCopyrightText: The halogenOS Project
+    SPDX-License-Identifier: Apache-2.0
+-->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Font picker: name of the use case of the variable display fonts (variable-display-*), the label of a row of the use case page of the Font sheet. ThemePicker passes this name into the list title. [CHAR LIMIT=24] -->
+    <string name="font_use_case_display">Display</string>
+    <!-- Font picker: name of the use case of the headline fonts (config_headlineFontFamily, config_headlineFontFamilyMedium and variable-headline-*), the label of a row of the use case page of the Font sheet. ThemePicker passes this name into the list title. [CHAR LIMIT=24] -->
+    <string name="font_use_case_headlines">Headlines</string>
+    <!-- Font picker: name of the use case of the title fonts (variable-title-*, google-sans and google-sans-medium), the label of a row of the use case page of the Font sheet. ThemePicker passes this name into the list title. [CHAR LIMIT=24] -->
+    <string name="font_use_case_titles">Titles</string>
+    <!-- Font picker: name of the use case of the label and button fonts (config_buttonFontFamily, config_condensedButtonFontFamily and variable-label-*), the label of a row of the use case page of the Font sheet. ThemePicker passes this name into the list title. [CHAR LIMIT=24] -->
+    <string name="font_use_case_labels">Labels and buttons</string>
+    <!-- Font picker: name of the use case of the body fonts (config_bodyFontFamily, sans-serif and the other body fonts), the label of a row of the use case page of the Font sheet. ThemePicker passes this name into the list title. [CHAR LIMIT=24] -->
+    <string name="font_use_case_body">Body and other text</string>
+    <!-- Font picker: name of the use case of the clock fonts (config_clockFontFamily and google-sans-clock), the label of a row of the use case page of the Font sheet. ThemePicker passes this name into the list title. [CHAR LIMIT=24] -->
+    <string name="font_use_case_clock">Lock screen clock</string>
+</resources>
