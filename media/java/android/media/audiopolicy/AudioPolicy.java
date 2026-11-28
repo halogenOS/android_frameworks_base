@@ -862,6 +862,10 @@ public class AudioPolicy {
             throw new IllegalArgumentException(
                     "Invalid AudioMix: not defined for capturing playback");
         }
+        if (!forTrack && mix.hasPerAppDirectOutputs()) {
+            throw new IllegalArgumentException("Invalid AudioMix: its per-app direct outputs "
+                    + "reach the policy through its AppSinkDeviceCallback, not a recording");
+        }
     }
 
     /**

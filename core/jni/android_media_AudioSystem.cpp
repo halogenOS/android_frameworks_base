@@ -174,6 +174,7 @@ static struct {
     jfieldID mToken;
     jfieldID mVirtualDeviceId;
     jfieldID mIsPersistent;
+    jfieldID mPerAppDirectOutputs;
 } gAudioMixFields;
 
 static jclass gAudioFormatClass;
@@ -2303,7 +2304,7 @@ static jint convertAudioMixFromNative(JNIEnv *env, jobject *jAudioMix, const Aud
     *jAudioMix = env->NewObject(gAudioMixClass, gAudioMixCstor, jAudioMixingRule, jAudioFormat,
                                 nAudioMix.mRouteFlags, nAudioMix.mCbFlags, nAudioMix.mDeviceType,
                                 deviceAddress, jBinderToken, nAudioMix.mVirtualDeviceId,
-                                nAudioMix.mIsPersistent);
+                                nAudioMix.mIsPersistent, nAudioMix.mPerAppDirectOutputs);
     return AUDIO_JAVA_SUCCESS;
 }
 
@@ -2341,6 +2342,8 @@ static jint convertAudioMixToNative(JNIEnv *env, AudioMix *nAudioMix, const jobj
     nAudioMix->mVirtualDeviceId = env->GetIntField(jAudioMix, gAudioMixFields.mVirtualDeviceId);
     nAudioMix->mIsPersistent =
             env->GetBooleanField(jAudioMix, gAudioMixFields.mIsPersistent);
+    nAudioMix->mPerAppDirectOutputs =
+            env->GetBooleanField(jAudioMix, gAudioMixFields.mPerAppDirectOutputs);
     jint status = convertAudioMixingRuleToNative(env, jRule, &(nAudioMix->mCriteria));
 
     env->DeleteLocalRef(jRule);
@@ -3832,7 +3835,7 @@ int register_android_media_AudioSystem(JNIEnv *env)
     gAudioMixCstor =
             GetMethodIDOrDie(env, audioMixClass, "<init>",
                              "(Landroid/media/audiopolicy/AudioMixingRule;Landroid/"
-                             "media/AudioFormat;IIILjava/lang/String;Landroid/os/IBinder;IZ)V");
+                             "media/AudioFormat;IIILjava/lang/String;Landroid/os/IBinder;IZZ)V");
     gAudioMixFields.mRule = GetFieldIDOrDie(env, audioMixClass, "mRule",
                                                 "Landroid/media/audiopolicy/AudioMixingRule;");
     gAudioMixFields.mFormat = GetFieldIDOrDie(env, audioMixClass, "mFormat",
@@ -3847,6 +3850,8 @@ int register_android_media_AudioSystem(JNIEnv *env)
     gAudioMixFields.mVirtualDeviceId = GetFieldIDOrDie(env, audioMixClass, "mVirtualDeviceId", "I");
     gAudioMixFields.mIsPersistent =
             GetFieldIDOrDie(env, audioMixClass, "mIsPersistent", "Z");
+    gAudioMixFields.mPerAppDirectOutputs =
+            GetFieldIDOrDie(env, audioMixClass, "mPerAppDirectOutputs", "Z");
 
     jclass audioFormatClass = FindClassOrDie(env, "android/media/AudioFormat");
     gAudioFormatClass = MakeGlobalRefOrDie(env, audioFormatClass);

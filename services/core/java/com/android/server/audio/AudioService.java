@@ -15333,6 +15333,7 @@ public class AudioService extends IAudioService.Stub
                             AudioAttributes.USAGE_VOICE_COMMUNICATION)) {
                 requireModifyRouting |= true;
             }
+            requireModifyRouting |= mix.hasPerAppDirectOutputs();
         }
 
         if (requireCaptureAudioOrMediaOutputPerm

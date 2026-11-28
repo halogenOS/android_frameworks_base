@@ -84,6 +84,8 @@ public class AudioMix implements Parcelable {
     // False by default.
     private boolean mIsPersistent = false;
 
+    private final boolean mPerAppDirectOutputs;
+
     /**
      * All parameters are guaranteed valid through the Builder.
      */
@@ -101,12 +103,13 @@ public class AudioMix implements Parcelable {
         mToken = token;
         mVirtualDeviceId = virtualDeviceId;
         mIsPersistent = false;
+        mPerAppDirectOutputs = false;
     }
 
     private AudioMix(@NonNull AudioMixingRule rule, @NonNull AudioFormat format,
             int routeFlags, int callbackFlags,
             int deviceType, @Nullable String deviceAddress, IBinder token,
-            int virtualDeviceId, boolean isPersistent) {
+            int virtualDeviceId, boolean isPersistent, boolean perAppDirectOutputs) {
         mRule = Objects.requireNonNull(rule);
         mFormat = Objects.requireNonNull(format);
         mRouteFlags = routeFlags;
@@ -117,6 +120,7 @@ public class AudioMix implements Parcelable {
         mToken = token;
         mVirtualDeviceId = virtualDeviceId;
         mIsPersistent = isPersistent;
+        mPerAppDirectOutputs = perAppDirectOutputs;
     }
 
     // CALLBACK_FLAG_* values: keep in sync with AudioMix::kCbFlag* values defined
@@ -321,6 +325,16 @@ public class AudioMix implements Parcelable {
         return mIsPersistent;
     }
 
+    /**
+     * Returns whether each app whose playback this mix matches plays on a direct output of its
+     * own, whose frames reach the policy unchanged through its
+     * {@code AudioPolicy.AppSinkDeviceCallback}.
+     * @return the value set with {@link Builder#setPerAppDirectOutputs(boolean)}, default is false.
+     */
+    public boolean hasPerAppDirectOutputs() {
+        return mPerAppDirectOutputs;
+    }
+
     /** @hide */
     public boolean isForCallRedirection() {
         return mRule.isForCallRedirection();
@@ -343,13 +357,14 @@ public class AudioMix implements Parcelable {
             && Objects.equals(this.mRule, that.mRule)
             && Objects.equals(this.mMixType, that.mMixType)
             && Objects.equals(this.mFormat, that.mFormat)
+            && this.mPerAppDirectOutputs == that.mPerAppDirectOutputs
             && tokenMatch;
     }
 
     /** @hide */
     @Override
     public int hashCode() {
-        return Objects.hash(mRouteFlags, mRule, mMixType, mFormat, mToken);
+        return Objects.hash(mRouteFlags, mRule, mMixType, mFormat, mToken, mPerAppDirectOutputs);
     }
 
     @Override
@@ -373,6 +388,7 @@ public class AudioMix implements Parcelable {
         if (dapInjectionStarveManagement()) {
             dest.writeBoolean(mIsPersistent);
         }
+        dest.writeBoolean(mPerAppDirectOutputs);
     }
 
     public static final @NonNull Parcelable.Creator<AudioMix> CREATOR = new Parcelable.Creator<>() {
@@ -397,6 +413,7 @@ public class AudioMix implements Parcelable {
             if (dapInjectionStarveManagement()) {
                 mixBuilder.setPersistent(p.readBoolean());
             }
+            mixBuilder.setPerAppDirectOutputs(p.readBoolean());
             return mixBuilder.build();
         }
 
@@ -434,6 +451,7 @@ public class AudioMix implements Parcelable {
         private int mDeviceSystemType = AudioSystem.DEVICE_NONE;
         private String mDeviceAddress = null;
         private boolean mIsPersistent = false;
+        private boolean mPerAppDirectOutputs = false;
 
         /**
          * @hide
@@ -605,6 +623,26 @@ public class AudioMix implements Parcelable {
         }
 
         /**
+         * Gives each app whose playback this mix matches a direct output of its own, opened in
+         * the format of the app's track. No mixer, conversion or volume touches its frames: they
+         * reach the policy unchanged through its {@code AudioPolicy.AppSinkDeviceCallback}, and
+         * the policy's reads pace the app.
+         * <p>
+         * Only a mix of players with {@link AudioMix#ROUTE_FLAG_LOOP_BACK} and without
+         * {@link AudioMix#ROUTE_FLAG_RENDER}, which is not persistent and whose format has a
+         * sample rate, a linear PCM encoding and a channel mask, can have per-app direct outputs.
+         * The rate applies to tracks that leave theirs to the system. A track that needs the
+         * mixer, for example after it changed its playback speed, plays in the whole mix format
+         * instead.
+         * @param perAppDirectOutputs {@code true} to give each matched app its own direct output.
+         * @return the same Builder instance
+         */
+        public @NonNull Builder setPerAppDirectOutputs(boolean perAppDirectOutputs) {
+            mPerAppDirectOutputs = perAppDirectOutputs;
+            return this;
+        }
+
+        /**
          * Combines all of the settings and return a new {@link AudioMix} object.
          * @return a new {@link AudioMix} object
          * @throws IllegalArgumentException if no {@link AudioMixingRule} has been set or the
@@ -683,12 +721,43 @@ public class AudioMix implements Parcelable {
                 }
             }
 
+            if (mPerAppDirectOutputs) {
+                checkPerAppDirectOutputsSupported();
+            }
+
             if (mToken == null) {
                 mToken = new Binder();
             }
 
             return new AudioMix(mRule, mFormat, mRouteFlags, mCallbackFlags, mDeviceSystemType,
-                    mDeviceAddress, mToken, mVirtualDeviceId, mIsPersistent);
+                    mDeviceAddress, mToken, mVirtualDeviceId, mIsPersistent, mPerAppDirectOutputs);
+        }
+
+        private void checkPerAppDirectOutputsSupported() {
+            if (mRouteFlags != ROUTE_FLAG_LOOP_BACK) {
+                throw new IllegalArgumentException("Per-app direct outputs need "
+                        + "ROUTE_FLAG_LOOP_BACK without ROUTE_FLAG_RENDER");
+            }
+            if (mRule.getTargetMixType() != MIX_TYPE_PLAYERS) {
+                throw new IllegalArgumentException(
+                        "Per-app direct outputs need a mixing rule for players");
+            }
+            if (mIsPersistent) {
+                throw new IllegalArgumentException("Per-app direct outputs cannot be persistent");
+            }
+            if (mFormat.getSampleRate() == AudioFormat.SAMPLE_RATE_UNSPECIFIED) {
+                throw new IllegalArgumentException(
+                        "Per-app direct outputs need a mix format with a sample rate");
+            }
+            if (!AudioFormat.isEncodingLinearPcm(mFormat.getEncoding())) {
+                throw new IllegalArgumentException(
+                        "Per-app direct outputs need a mix format with a linear PCM encoding");
+            }
+            if (mFormat.getChannelMask() == AudioFormat.CHANNEL_INVALID
+                    && mFormat.getChannelIndexMask() == AudioFormat.CHANNEL_INVALID) {
+                throw new IllegalArgumentException(
+                        "Per-app direct outputs need a mix format with a channel mask");
+            }
         }
 
         private int getLoopbackDeviceSystemTypeForAudioMixingRule(AudioMixingRule rule) {
