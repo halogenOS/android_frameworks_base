@@ -24,7 +24,9 @@ import com.android.bluetooth.audioquality.aidl.AudioQualityServiceBinding
 import com.android.bluetooth.audioquality.aidl.AudioQualityServiceCall
 import com.android.bluetooth.audioquality.aidl.IAudioQuality
 import com.android.bluetooth.audioquality.aidl.IAudioQualityCollector
+import com.android.bluetooth.audioquality.aidl.ISendQueueCollector
 import com.android.bluetooth.audioquality.aidl.LdacBitrate
+import com.android.bluetooth.audioquality.aidl.SendQueueReading
 import com.android.bluetooth.audioquality.aidl.callService
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -66,23 +68,24 @@ class AudioQualityServiceClient(private val context: Context, private val scope:
 
     private val qualityFlows = ConcurrentHashMap<BluetoothDevice, SharedFlow<AudioQuality?>>()
 
+    private val sendQueueFlows = ConcurrentHashMap<BluetoothDevice, SharedFlow<SendQueueReading?>>()
+
     /**
      * [Flow] of the audio quality reported for [device]: the current quality first, then every
      * change. It sends null until [device] reports an A2DP codec status, while Bluetooth is off,
      * and while the service is not connected.
      */
     fun qualityFlow(device: BluetoothDevice): Flow<AudioQuality?> =
-        qualityFlows.computeIfAbsent(device) {
-            service
-                .flatMapLatest {
-                    it?.qualityFlow(device, context.attributionSource) ?: flowOf(null)
-                }
-                .flowOn(Dispatchers.Default)
-                .shareIn(
-                    scope,
-                    SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
-                    replay = 1,
-                )
+        shareForDevice(qualityFlows, device) { it.qualityFlow(device, context.attributionSource) }
+
+    /**
+     * [Flow] of the send queue readings for [device]: the latest reading first, then the reading of
+     * each new window. It sends null while the phone does not encode audio in software for
+     * [device], while Bluetooth is off, and while the service is not connected.
+     */
+    fun sendQueueFlow(device: BluetoothDevice): Flow<SendQueueReading?> =
+        shareForDevice(sendQueueFlows, device) {
+            it.sendQueueFlow(device, context.attributionSource)
         }
 
     /**
@@ -116,6 +119,26 @@ class AudioQualityServiceClient(private val context: Context, private val scope:
     fun setCodecOffloaded(codecType: BluetoothCodecType, offloaded: Boolean) =
         callService("setCodecOffloaded") {
             it.setCodecOffloaded(codecType, offloaded, context.attributionSource)
+        }
+
+    /**
+     * The flow in [flows] for [device], made once: it collects [remoteFlow] of the connected
+     * service for every collector together, and sends null while the service is not connected.
+     */
+    private fun <T> shareForDevice(
+        flows: ConcurrentHashMap<BluetoothDevice, SharedFlow<T?>>,
+        device: BluetoothDevice,
+        remoteFlow: (IAudioQuality) -> Flow<T?>,
+    ): Flow<T?> =
+        flows.computeIfAbsent(device) {
+            service
+                .flatMapLatest { it?.let(remoteFlow) ?: flowOf(null) }
+                .flowOn(Dispatchers.Default)
+                .shareIn(
+                    scope,
+                    SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
+                    replay = 1,
+                )
         }
 
     /**
@@ -167,6 +190,11 @@ private fun Context.audioQualityServiceFlow(): Flow<IAudioQuality?> = callbackFl
     awaitClose { binding.unbind() }
 }
 
+/** A collector that receives values from a flow of the service until [cancel]. */
+private fun interface CollectorRegistration {
+    @Throws(RemoteException::class) fun cancel()
+}
+
 /**
  * [Flow] of the audio quality the service reports for [device]. It sends null while the Bluetooth
  * stack does not allow the caller, and when the call fails.
@@ -174,32 +202,69 @@ private fun Context.audioQualityServiceFlow(): Flow<IAudioQuality?> = callbackFl
 private fun IAudioQuality.qualityFlow(
     device: BluetoothDevice,
     attributionSource: AttributionSource,
-): Flow<AudioQuality?> = callbackFlow {
-    val collector =
-        object : IAudioQualityCollector.Stub() {
-            override fun emit(quality: AudioQuality?) {
-                trySend(quality)
+): Flow<AudioQuality?> =
+    remoteFlow("quality", device) { service, send ->
+        val collector =
+            object : IAudioQualityCollector.Stub() {
+                override fun emit(quality: AudioQuality?) {
+                    send(quality)
+                }
             }
+        service.getQualityFlow(device, attributionSource)?.let { flow ->
+            flow.collect(collector)
+            CollectorRegistration { flow.cancel(collector) }
         }
-    val result =
-        this@qualityFlow.callService {
-            it.getQualityFlow(device, attributionSource)?.apply { collect(collector) }
+    }
+
+/**
+ * [Flow] of the send queue readings the service reports for [device]. It sends null while the
+ * Bluetooth stack does not allow the caller, and when the call fails.
+ */
+private fun IAudioQuality.sendQueueFlow(
+    device: BluetoothDevice,
+    attributionSource: AttributionSource,
+): Flow<SendQueueReading?> =
+    remoteFlow("send queue", device) { service, send ->
+        val collector =
+            object : ISendQueueCollector.Stub() {
+                override fun emit(reading: SendQueueReading?) {
+                    send(reading)
+                }
+            }
+        service.getSendQueueFlow(device, attributionSource)?.let { flow ->
+            flow.collect(collector)
+            CollectorRegistration { flow.cancel(collector) }
         }
-    val flow =
+    }
+
+/**
+ * [Flow] of the values a flow of this service sends for [device] to the collector that [register]
+ * makes and registers with [send] as its receiver. It sends null when [register] returns null
+ * because the Bluetooth stack does not allow the caller, and when the call fails.
+ *
+ * @param subject what the values are, for the log
+ */
+private fun <T> IAudioQuality.remoteFlow(
+    subject: String,
+    device: BluetoothDevice,
+    register: (service: IAudioQuality, send: (T?) -> Unit) -> CollectorRegistration?,
+): Flow<T?> = callbackFlow {
+    val result = this@remoteFlow.callService { register(it) { value -> trySend(value) } }
+    val registration =
         when (result) {
             is AudioQualityCall.Returned -> result.value
             AudioQualityCall.NotConnected -> null
             is AudioQualityCall.Failed -> {
-                Log.w(TAG, "Collecting the quality for $device failed", result.error)
+                Log.w(TAG, "Collecting the $subject for $device failed", result.error)
                 null
             }
         }
-    if (flow == null) {
+    if (registration == null) {
         send(null)
     }
     awaitClose {
         try {
-            flow?.cancel(collector)
+            registration?.cancel()
         } catch (e: RemoteException) {
             Log.w(TAG, "Cancelling the collector for $device failed", e)
         }
