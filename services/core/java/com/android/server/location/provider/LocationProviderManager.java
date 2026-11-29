@@ -711,20 +711,7 @@ public class LocationProviderManager extends
             LocationRequest.Builder builder = new LocationRequest.Builder(mBaseRequest);
 
             if (mPermissionLevel < PERMISSION_FINE) {
-                if (mBaseRequest.isCoarse()) {
-                    // See LocationRequest.Builder#setCoarse(). Fused location provider doesn't use
-                    // GNSS for low power requests when network location provider is present, and
-                    // network location provider is always present on GrapheneOS, but is disabled
-                    // by default. Lowering the quality of coarse requests to low power would leave
-                    // them without locations in that case, cap it at balanced instead. Note that
-                    // the requested quality value isn't validated.
-                    builder.setQuality(
-                            mBaseRequest.getQuality() == LocationRequest.QUALITY_LOW_POWER
-                                    ? LocationRequest.QUALITY_LOW_POWER
-                                    : LocationRequest.QUALITY_BALANCED_POWER_ACCURACY);
-                } else {
-                    builder.setQuality(LocationRequest.QUALITY_LOW_POWER);
-                }
+                builder.setQuality(LocationRequest.QUALITY_LOW_POWER);
                 if (mBaseRequest.getIntervalMillis() < MIN_COARSE_INTERVAL_MS) {
                     builder.setIntervalMillis(MIN_COARSE_INTERVAL_MS);
                 }

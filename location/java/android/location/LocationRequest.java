@@ -1018,10 +1018,9 @@ public final class LocationRequest implements Parcelable {
          * for apps that hold only the {@link Manifest.permission#ACCESS_COARSE_LOCATION}
          * permission, even if the requesting app holds the
          * {@link Manifest.permission#ACCESS_FINE_LOCATION} permission. Such request is attributed
-         * to the coarse location app op and is subject to the same minimum update interval as
-         * requests from apps that hold only the ACCESS_COARSE_LOCATION permission, but its quality
-         * is capped at {@link #QUALITY_BALANCED_POWER_ACCURACY} instead of being lowered to
-         * {@link #QUALITY_LOW_POWER}. Defaults to false.
+         * to the coarse location app op and is subject to the same quality and minimum update
+         * interval as requests from apps that hold only the ACCESS_COARSE_LOCATION permission.
+         * Defaults to false.
          *
          * <p>The requesting app needs to hold the ACCESS_COARSE_LOCATION permission, otherwise no
          * locations are delivered. Apps that target Android 11 or lower may hold the
