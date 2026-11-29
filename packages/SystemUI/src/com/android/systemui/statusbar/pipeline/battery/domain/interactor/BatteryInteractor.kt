@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.pipeline.battery.domain.interactor
 
+import com.android.charging.chargerCountsAsConnected
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.statusbar.pipeline.battery.data.repository.BatteryRepository
 import com.android.systemui.statusbar.pipeline.battery.data.repository.ChargerMode
@@ -70,26 +71,28 @@ constructor(repo: BatteryRepository, chargerModeRepo: ChargerModeRepository) {
     val isStateUnknown = repo.isStateUnknown
 
     /**
-     * True while [isCharging], and in Drain while the charge limit reports a connected cable or
-     * pad. The battery broadcast reports a charger as unplugged once the charge limit switched off
-     * the input it is connected to.
+     * True while [isPluggedIn] or the charge limit pauses a charger: the rule by which the power
+     * and screensaver services also count a charger as connected.
      */
     val isChargerConnected =
-        combine(isCharging, chargerModeRepo.chargerMode) { charging, mode ->
-            charging || (mode is ChargerMode.Drain && mode.isChargerPresent)
+        combine(isPluggedIn, chargerModeRepo.chargerMode) { pluggedIn, mode ->
+            chargerCountsAsConnected(
+                powered = pluggedIn,
+                chargerPaused = mode?.pausesCharger == true,
+            )
         }
 
     /**
-     * The attribution while [isChargerConnected]. Hold and Drain show on cable and pad alike.
-     * Otherwise the cable shows, or the pad when no cable is plugged in.
+     * The attribution while [isCharging] or the charge limit pauses a charger. Hold and Drain show
+     * on cable and pad alike. Otherwise the cable shows, or the pad when no cable is plugged in.
      */
     private val chargerAttribution =
-        combine(isChargerConnected, repo.isPluggedInWireless, chargerModeRepo.chargerMode) {
-            connected,
+        combine(isCharging, repo.isPluggedInWireless, chargerModeRepo.chargerMode) {
+            charging,
             wireless,
             mode ->
             when {
-                !connected -> null
+                !charging && mode?.pausesCharger != true -> null
                 mode == ChargerMode.Hold -> BatteryAttributionModel.Defend
                 mode is ChargerMode.Drain -> BatteryAttributionModel.Drain
                 wireless -> BatteryAttributionModel.WirelessCharging

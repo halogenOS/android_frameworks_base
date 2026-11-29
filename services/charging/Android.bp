@@ -13,9 +13,6 @@ java_library_static {
         "services.binderflow",
         "services.core",
     ],
-    static_libs: [
-        "custom.hardware.health.charging-V3-java",
-        "custom.health.charging",
-    ],
+    static_libs: ["custom.hardware.health.charging-V3-java"],
     jarjar_rules: "jarjar-rules.txt",
 }

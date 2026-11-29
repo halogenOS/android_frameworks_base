@@ -128,6 +128,8 @@ import android.view.Display;
 import android.view.DisplayInfo;
 import android.view.KeyEvent;
 
+import com.android.charging.ChargerKind;
+import com.android.charging.ConnectedCharger;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.SystemServerLock;
 import com.android.internal.annotations.VisibleForTesting;
@@ -146,6 +148,7 @@ import com.android.server.SystemService;
 import com.android.server.UiThread;
 import com.android.server.Watchdog;
 import com.android.server.am.BatteryStatsService;
+import com.android.server.charging.ChargeLimitStateReader;
 import com.android.server.display.DisplayGroup;
 import com.android.server.display.feature.DeviceConfigParameterProvider;
 import com.android.server.lights.LightsManager;
@@ -160,6 +163,8 @@ import com.android.server.power.feature.PowerManagerFlags;
 import com.android.server.wm.WindowManagerInternal;
 
 import dalvik.annotation.optimization.NeverCompile;
+
+import custom.health.charging.ChargeLimitState;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
@@ -488,6 +493,9 @@ public final class PowerManagerService extends SystemService
 
     // The current plug type, such as BatteryManager.BATTERY_PLUGGED_WIRELESS.
     private int mPlugType;
+
+    @GuardedBy("mLock")
+    private final ConnectedCharger mConnectedCharger = new ConnectedCharger();
 
     // The current battery level percentage.
     private int mBatteryLevel;
@@ -1444,6 +1452,8 @@ public final class PowerManagerService extends SystemService
 
     @SuppressWarnings("AndroidFrameworkSystemServerLock")
     private void systemReady() {
+        ChargeLimitStateReader.collect(
+                new HandlerExecutor(mHandler), this::onChargeLimitStateChanged);
         synchronized (mLock) {
             mSystemReady = true;
             mDreamManager = getLocalService(DreamManagerInternal.class);
@@ -2891,6 +2901,10 @@ public final class PowerManagerService extends SystemService
             final int oldPlugType = mPlugType;
             mIsPowered = mBatteryManagerInternal.isPowered(BatteryManager.BATTERY_PLUGGED_ANY);
             mPlugType = mBatteryManagerInternal.getPlugType();
+            final boolean wasChargerConnected = mConnectedCharger.isConnected();
+            mConnectedCharger.onBatteryChanged(mIsPowered, ChargerKind.ofPlugType(mPlugType));
+            final boolean chargerStayedConnected =
+                    wasChargerConnected && mConnectedCharger.isConnected();
             final int oldBatteryLevel = mBatteryLevel;
             mBatteryLevel = mBatteryManagerInternal.getBatteryLevel();
             mBatteryLevelLow = mBatteryManagerInternal.getBatteryLevelLow();
@@ -2907,7 +2921,7 @@ public final class PowerManagerService extends SystemService
                         + ", isOverheat=" + isOverheat);
             }
 
-            if (!isOverheat && oldBatteryLevel > 0
+            if (!isOverheat && oldBatteryLevel > 0 && !mConnectedCharger.isPaused()
                     && getGlobalWakefulnessLocked() == WAKEFULNESS_DREAMING) {
                 mDreamsBatteryLevelDrain += (oldBatteryLevel - mBatteryLevel);
             }
@@ -2925,8 +2939,10 @@ public final class PowerManagerService extends SystemService
                 // Some devices also wake the device when plugged or unplugged because
                 // they don't have a charging LED.
                 final long now = mClock.uptimeMillis();
-                if (shouldWakeUpWhenPluggedOrUnpluggedLocked(wasPowered, oldPlugType,
-                        dockedOnWirelessCharger)) {
+                // The charge limit pausing or resuming a charger that stays connected is no plug
+                // or unplug.
+                if (!chargerStayedConnected && shouldWakeUpWhenPluggedOrUnpluggedLocked(
+                        wasPowered, oldPlugType, dockedOnWirelessCharger)) {
                     wakePowerGroupLocked(mPowerGroups.get(Display.DEFAULT_DISPLAY_GROUP),
                             now, PowerManager.WAKE_REASON_PLUGGED_IN,
                             "android.server.power:PLUGGED:" + mIsPowered, Process.SYSTEM_UID,
@@ -2952,6 +2968,14 @@ public final class PowerManagerService extends SystemService
                 mBatterySaverStateMachine.setBatteryStatus(mIsPowered, mBatteryLevel,
                         mBatteryLevelLow);
             }
+        }
+    }
+
+    private void onChargeLimitStateChanged(@Nullable ChargeLimitState state) {
+        synchronized (mLock) {
+            mConnectedCharger.onChargeLimitStateChanged(state);
+            mDirty |= DIRTY_IS_POWERED;
+            updatePowerStateLocked();
         }
     }
 
@@ -3678,7 +3702,7 @@ public final class PowerManagerService extends SystemService
         }
         if (dreamsV2() && mSupportDreamWirelessChargingRestriction
                 && mDreamsOnlyWhileWirelessChargingSetting
-                && mPlugType != BatteryManager.BATTERY_PLUGGED_WIRELESS) {
+                && !mConnectedCharger.isWirelessConnected()) {
             // Only limit dream to wireless charging for dream on sleep or dream on postured, as
             // docking (as defined by the dream setting) is mutually exclusive with wireless
             // charging.
@@ -3914,7 +3938,8 @@ public final class PowerManagerService extends SystemService
         final boolean isSuppressed = suppressionFlags != PowerManager.FLAG_AMBIENT_SUPPRESSION_NONE;
 
         final PowerGroup defaultPowerGroup = mPowerGroups.get(Display.DEFAULT_DISPLAY_GROUP);
-        if (!isSuppressed && mIsPowered && mDreamsSupportedConfig && mDreamsEnabledSetting
+        if (!isSuppressed && mConnectedCharger.isConnected() && mDreamsSupportedConfig
+                && mDreamsEnabledSetting
                 && shouldNapAtBedTimeLocked(defaultPowerGroup)
                 && isItBedTimeYetLocked(defaultPowerGroup)) {
             napInternal(SystemClock.uptimeMillis(), Process.SYSTEM_UID, /* allowWake= */ true);
@@ -3931,7 +3956,8 @@ public final class PowerManagerService extends SystemService
             return;
         }
         final PowerGroup defaultPowerGroup = mPowerGroups.get(Display.DEFAULT_DISPLAY_GROUP);
-        if (!isSuppressed && mIsPowered && mDreamsSupportedConfig && mDreamsEnabledSetting
+        if (!isSuppressed && mConnectedCharger.isConnected() && mDreamsSupportedConfig
+                && mDreamsEnabledSetting
                 && shouldNapAtBedTimeLocked(defaultPowerGroup)
                 && isItBedTimeYetLocked(defaultPowerGroup)) {
             napInternal(SystemClock.uptimeMillis(), Process.SYSTEM_UID, /* allowWake= */ true);
@@ -3959,14 +3985,14 @@ public final class PowerManagerService extends SystemService
             return false;
         }
 
-        if (!mIsPowered && !mDreamsEnabledOnBatteryConfig) {
+        if (!mConnectedCharger.isConnected() && !mDreamsEnabledOnBatteryConfig) {
             if (DEBUG) {
                 Slog.d(TAG, "Cannot dream because device is not powered");
             }
             return false;
         }
 
-        if (!mIsPowered
+        if (!mConnectedCharger.isConnected()
                 && mDreamsBatteryLevelMinimumWhenNotPoweredConfig >= 0
                 && mBatteryLevel < mDreamsBatteryLevelMinimumWhenNotPoweredConfig) {
             if (DEBUG) {
@@ -3982,7 +4008,7 @@ public final class PowerManagerService extends SystemService
             return true;
         }
 
-        return !mIsPowered
+        return !mConnectedCharger.isConnected()
                 || mDreamsBatteryLevelMinimumWhenPoweredConfig < 0
                 || mBatteryLevel >= mDreamsBatteryLevelMinimumWhenPoweredConfig;
     }
@@ -5179,6 +5205,7 @@ public final class PowerManagerService extends SystemService
             pw.println("  mWakefulnessChanging=" + mWakefulnessChanging);
             pw.println("  mIsPowered=" + mIsPowered);
             pw.println("  mPlugType=" + mPlugType);
+            pw.println("  mConnectedCharger=" + mConnectedCharger);
             pw.println("  mBatteryLevel=" + mBatteryLevel);
             pw.println("  mDreamsBatteryLevelDrain=" + mDreamsBatteryLevelDrain);
             pw.println("  mDockState=" + mDockState);

@@ -286,6 +286,8 @@ java_library_static {
         "android.content.flags-aconfig-java",
         "trust_token",
         "ambientcontext_flags_lib",
+        "ConnectedChargerLib",
+        "custom.health.charging",
     ],
     javac_shard_size: 50,
     javacflags: [

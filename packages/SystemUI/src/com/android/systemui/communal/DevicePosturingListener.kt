@@ -77,13 +77,13 @@ constructor(
             .build()
     }
 
-    private val isDevicePluggedIn = batteryInteractor.isPluggedIn
+    private val isChargerConnected = batteryInteractor.isChargerConnected
 
     // Only subscribe to posturing if applicable to avoid running the posturing CHRE nanoapp
     // if posturing signal is not needed.
     private val preconditions =
         allOf(
-            isDevicePluggedIn,
+            isChargerConnected,
             dreamSettingsInteractor.whenToDream.map { it == WhenToDream.WHILE_POSTURED },
         )
 
@@ -108,13 +108,13 @@ constructor(
     @SuppressLint("MissingPermission")
     override fun start() {
 
-        isDevicePluggedIn
+        isChargerConnected
             .logDiffsForTable(
                 tableLogBuffer = tableLogBuffer,
-                columnName = "isDevicePluggedIn",
+                columnName = "isChargerConnected",
                 initialValue = false,
             )
-            .launchInTraced("$TAG#collectIsDevicePluggedIn", bgScope)
+            .launchInTraced("$TAG#collectIsChargerConnected", bgScope)
 
         postured
             .distinctUntilChanged()
