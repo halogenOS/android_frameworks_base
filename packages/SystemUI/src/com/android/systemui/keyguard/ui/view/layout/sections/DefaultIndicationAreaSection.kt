@@ -24,10 +24,13 @@ import androidx.constraintlayout.widget.ConstraintSet
 import com.android.systemui.keyguard.shared.model.KeyguardSection
 import com.android.systemui.keyguard.ui.binder.KeyguardIndicationAreaBinder
 import com.android.systemui.keyguard.ui.view.KeyguardIndicationArea
+import com.android.systemui.keyguard.ui.view.KeyguardIndicationArea.BottomGap
+import com.android.systemui.keyguard.ui.viewmodel.DeviceEntryIconViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardIndicationAreaViewModel
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.statusbar.KeyguardIndicationController
+import dagger.Lazy
 import javax.inject.Inject
 import kotlinx.coroutines.DisposableHandle
 
@@ -37,13 +40,16 @@ constructor(
     @ShadeDisplayAware private val context: Context,
     private val keyguardIndicationAreaViewModel: KeyguardIndicationAreaViewModel,
     private val indicationController: KeyguardIndicationController,
+    private val deviceEntryIconViewModel: Lazy<DeviceEntryIconViewModel>,
 ) : KeyguardSection() {
     private val indicationAreaViewId = R.id.keyguard_indication_area
     private var indicationAreaHandle: DisposableHandle? = null
+    private var indicationArea: KeyguardIndicationArea? = null
 
     override fun addViews(constraintLayout: ConstraintLayout) {
         val view = KeyguardIndicationArea(context, null)
         constraintLayout.addView(view)
+        indicationArea = view
     }
 
     override fun bindData(constraintLayout: ConstraintLayout) {
@@ -56,6 +62,14 @@ constructor(
     }
 
     override fun applyConstraints(constraintSet: ConstraintSet) {
+        indicationArea?.bottomGap =
+            BottomGap(
+                maximum =
+                    context.resources.getDimensionPixelSize(
+                        R.dimen.keyguard_indication_margin_bottom
+                    ),
+                rowsTopLimitInParent = findUdfpsIconBottom(),
+            )
         constraintSet.apply {
             constrainWidth(indicationAreaViewId, ViewGroup.LayoutParams.MATCH_PARENT)
             constrainHeight(indicationAreaViewId, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -64,25 +78,34 @@ constructor(
                 ConstraintSet.BOTTOM,
                 ConstraintSet.PARENT_ID,
                 ConstraintSet.BOTTOM,
-                context.resources.getDimensionPixelSize(R.dimen.keyguard_indication_margin_bottom)
+                0,
             )
             connect(
                 indicationAreaViewId,
                 ConstraintSet.START,
                 ConstraintSet.PARENT_ID,
-                ConstraintSet.START
+                ConstraintSet.START,
             )
             connect(
                 indicationAreaViewId,
                 ConstraintSet.END,
                 ConstraintSet.PARENT_ID,
-                ConstraintSet.END
+                ConstraintSet.END,
             )
         }
     }
 
+    private fun findUdfpsIconBottom(): Int? =
+        deviceEntryIconViewModel
+            .get()
+            .takeIf { it.isUdfpsSupported.value }
+            ?.udfpsLocation
+            ?.value
+            ?.let { DefaultDeviceEntrySection.udfpsIconRect(it).bottom }
+
     override fun removeViews(constraintLayout: ConstraintLayout) {
         indicationAreaHandle?.dispose()
         constraintLayout.removeView(indicationAreaViewId)
+        indicationArea = null
     }
 }

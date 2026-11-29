@@ -44,6 +44,27 @@ class KeyguardIndicationArea(context: Context, private val attrs: AttributeSet?)
         )
     }
 
+    var bottomGap = BottomGap(maximum = 0, rowsTopLimitInParent = null)
+        set(value) {
+            if (field != value) {
+                field = value
+                requestLayout()
+            }
+        }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        // The area ends at the bottom of its parent, so the height the parent offers is the y of
+        // that bottom edge in the parent.
+        val bottomInParent = MeasureSpec.getSize(heightMeasureSpec)
+        val rowsHeight = measuredHeight
+        setMeasuredDimension(
+            measuredWidthAndState,
+            rowsHeight +
+                bottomGap.heightBelow(rowsHeight = rowsHeight, bottomInParent = bottomInParent),
+        )
+    }
+
     override fun setAlpha(alpha: Float) {
         super.setAlpha(alpha)
 
@@ -82,6 +103,13 @@ class KeyguardIndicationArea(context: Context, private val attrs: AttributeSet?)
             val padding = R.dimen.keyguard_indication_text_padding.dp()
             setPaddingRelative(padding, 0, padding, 0)
         }
+    }
+
+    data class BottomGap(val maximum: Int, val rowsTopLimitInParent: Int?) {
+        fun heightBelow(rowsHeight: Int, bottomInParent: Int): Int =
+            rowsTopLimitInParent?.let {
+                (bottomInParent - it - rowsHeight).coerceIn(minOf(0, maximum), maximum)
+            } ?: maximum
     }
 
     private fun Int.dp(): Int {
