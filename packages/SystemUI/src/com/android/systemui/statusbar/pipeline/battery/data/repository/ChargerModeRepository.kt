@@ -5,6 +5,7 @@
 
 package com.android.systemui.statusbar.pipeline.battery.data.repository
 
+import com.android.charging.pausesCharger
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
@@ -25,6 +26,10 @@ import kotlinx.coroutines.flow.stateIn
 
 /** What the charge limit set the charger to */
 sealed interface ChargerMode {
+    /** True while the charge limit pauses a cable or pad that stays connected */
+    val pausesCharger: Boolean
+        get() = false
+
     /** The charger charges the battery */
     data object Charge : ChargerMode
 
@@ -32,10 +37,10 @@ sealed interface ChargerMode {
     data object Hold : ChargerMode
 
     /**
-     * The phone runs on battery. [isChargerPresent] is true while a cable or pad is connected, and
-     * false where the device cannot read it.
+     * The phone runs on battery. [pausesCharger] is false where the device cannot read whether a
+     * cable or pad is connected.
      */
-    data class Drain(val isChargerPresent: Boolean) : ChargerMode
+    data class Drain(override val pausesCharger: Boolean) : ChargerMode
 }
 
 /** The mode set by the charge limit, as reported by the charging control service */
@@ -78,7 +83,7 @@ private fun ChargeLimitState.toChargerMode(): ChargerMode? =
     when (mode) {
         ChargeLimitMode.CHARGE -> ChargerMode.Charge
         ChargeLimitMode.HOLD -> ChargerMode.Hold
-        ChargeLimitMode.DRAIN -> ChargerMode.Drain(isChargerPresent = chargerPresent)
+        ChargeLimitMode.DRAIN -> ChargerMode.Drain(pausesCharger = pausesCharger)
         // A mode added to the service after this build is unknown here.
         else -> null
     }

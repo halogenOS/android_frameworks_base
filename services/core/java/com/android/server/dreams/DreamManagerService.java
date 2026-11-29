@@ -56,6 +56,7 @@ import android.os.BatteryManagerInternal;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
+import android.os.HandlerExecutor;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PermissionEnforcer;
@@ -80,6 +81,8 @@ import android.util.Slog;
 import android.util.SparseArray;
 import android.view.Display;
 
+import com.android.charging.ChargerKind;
+import com.android.charging.ConnectedCharger;
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
@@ -90,10 +93,13 @@ import com.android.internal.util.DumpUtils;
 import com.android.server.FgThread;
 import com.android.server.LocalServices;
 import com.android.server.SystemService;
+import com.android.server.charging.ChargeLimitStateReader;
 import com.android.server.input.InputManagerInternal;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.wm.ActivityInterceptorCallback;
 import com.android.server.wm.ActivityTaskManagerInternal;
+
+import custom.health.charging.ChargeLimitState;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
@@ -181,7 +187,8 @@ public final class DreamManagerService extends SystemService {
     private boolean mOnlyDreamOnWirelessChargingSetting;
     private boolean mIsDocked;
     private boolean mIsCharging;
-    private boolean mIsWirelessCharging;
+    @GuardedBy("mLock")
+    private final ConnectedCharger mConnectedCharger = new ConnectedCharger();
     private boolean mIsPostured;
 
     // A temporary dream component that, when present, takes precedence over user configured dream
@@ -248,8 +255,7 @@ public final class DreamManagerService extends SystemService {
                 updateChargingStatus(batteryChangedIntent);
             } else {
                 mIsCharging = mBatteryManagerInternal.isPowered(BatteryManager.BATTERY_PLUGGED_ANY);
-                mIsWirelessCharging = mBatteryManagerInternal.isPowered(
-                        BatteryManager.BATTERY_PLUGGED_WIRELESS);
+                updateConnectedCharger();
             }
         }
     };
@@ -530,6 +536,8 @@ public final class DreamManagerService extends SystemService {
             batteryChangedIntentFilter.addAction(Intent.ACTION_BATTERY_CHANGED);
             batteryChangedIntentFilter.setPriority(IntentFilter.SYSTEM_HIGH_PRIORITY);
             mContext.registerReceiver(mBatteryChangedReceived, batteryChangedIntentFilter);
+            ChargeLimitStateReader.collect(
+                    new HandlerExecutor(mHandler), this::onChargeLimitStateChanged);
 
             mSettingsObserver = new SettingsObserver(mHandler);
             mContext.getContentResolver().registerContentObserver(Settings.Secure.getUriFor(
@@ -558,8 +566,7 @@ public final class DreamManagerService extends SystemService {
                 // We don't get an initial broadcast for the battery state, so we have to initialize
                 // directly from BatteryManager.
                 mIsCharging = mBatteryManagerInternal.isPowered(BatteryManager.BATTERY_PLUGGED_ANY);
-                mIsWirelessCharging = mBatteryManagerInternal.isPowered(
-                        BatteryManager.BATTERY_PLUGGED_WIRELESS);
+                updateConnectedCharger();
             }
 
             updateWhenToDreamSettings();
@@ -649,6 +656,7 @@ public final class DreamManagerService extends SystemService {
                     + mOnlyDreamOnWirelessChargingDefault);
             pw.println("mIsDocked=" + mIsDocked);
             pw.println("mIsCharging=" + mIsCharging);
+            pw.println("mConnectedCharger=" + mConnectedCharger);
             pw.println("mWhenToDream=" + mWhenToDream);
             pw.println("mKeepDreamingWhenUnpluggingDefault=" + mKeepDreamingWhenUnpluggingDefault);
             pw.println("getDozeComponent()=" + getDozeComponent());
@@ -668,10 +676,24 @@ public final class DreamManagerService extends SystemService {
         }
     }
 
-    private void updateChargingStatus(Intent batteryChangedIntent) {
-        mIsWirelessCharging = mBatteryManagerInternal.isPowered(
-                BatteryManager.BATTERY_PLUGGED_WIRELESS);
+    /**
+     * Feeds ConnectedCharger with the charger as this service reads it: powered by the battery
+     * state, or held by AOSP's charge optimization.
+     */
+    private void updateConnectedCharger() {
+        synchronized (mLock) {
+            mConnectedCharger.onBatteryChanged(mIsCharging,
+                    ChargerKind.ofPlugType(mBatteryManagerInternal.getPlugType()));
+        }
+    }
 
+    private void onChargeLimitStateChanged(@Nullable ChargeLimitState state) {
+        synchronized (mLock) {
+            mConnectedCharger.onChargeLimitStateChanged(state);
+        }
+    }
+
+    private void updateChargingStatus(Intent batteryChangedIntent) {
         if (mBatteryManagerInternal.isPowered(BatteryManager.BATTERY_PLUGGED_ANY)) {
             mIsCharging = true;
         } else {
@@ -693,6 +715,7 @@ public final class DreamManagerService extends SystemService {
 
             mIsCharging = isChargeLimitEnabled && isChargeLimitActive;
         }
+        updateConnectedCharger();
     }
 
     private void updateWhenToDreamSettings() {
@@ -794,9 +817,9 @@ public final class DreamManagerService extends SystemService {
         if ((mWhenToDream & DREAM_ON_CHARGE) == DREAM_ON_CHARGE) {
             if (dreamsV2() && mSupportDreamWirelessChargingRestriction
                     && mOnlyDreamOnWirelessChargingSetting) {
-                return mIsWirelessCharging;
+                return mConnectedCharger.isWirelessConnected();
             } else {
-                return mIsCharging;
+                return mConnectedCharger.isConnected();
             }
         }
 
@@ -808,7 +831,8 @@ public final class DreamManagerService extends SystemService {
 
         if ((mWhenToDream & DREAM_ON_POSTURED) == DREAM_ON_POSTURED) {
             if (dreamsV2() && mSupportDreamWirelessChargingRestriction
-                    && mOnlyDreamOnWirelessChargingSetting && !mIsWirelessCharging) {
+                    && mOnlyDreamOnWirelessChargingSetting
+                    && !mConnectedCharger.isWirelessConnected()) {
                 return false;
             }
             return mIsPostured;
