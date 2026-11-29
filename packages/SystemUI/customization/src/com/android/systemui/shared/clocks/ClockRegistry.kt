@@ -68,6 +68,10 @@ private val KNOWN_PLUGINS: Map<String, List<ClockMetadata>> =
             listOf(ClockMetadata("DIGITAL_CLOCK_NUMBEROVERLAP")),
         "com.android.systemui.clocks.weather" to listOf(ClockMetadata("DIGITAL_CLOCK_WEATHER")),
     )
+
+/** The packages of the clock plugins that come with the platform. */
+internal val STOCK_CLOCK_PLUGIN_PACKAGES: Set<String> = KNOWN_PLUGINS.keys
+
 private const val TRACE_CLOCK_CHANGE = "LOCKSCREEN_CLOCK_CHANGE"
 private const val TRACE_STYLE_CHANGE = "LOCKSCREEN_CLOCK_STYLE_CHANGE"
 
