@@ -2777,8 +2777,7 @@ public abstract class OomAdjuster {
         } else if (app.getSetProcState() > client.getSetProcState()) {
             // The connection might elevate the importance of the service's process state.
             needDryRun = true;
-        } else if (cr.hasFlag(Context.BIND_INCLUDE_CAPABILITIES
-                            | Context.BIND_BYPASS_USER_NETWORK_RESTRICTIONS)
+        } else if (cr.canAffectCapabilities()
                 && (app.getSetCapability() & client.getSetCapability())
                         != client.getSetCapability()) {
             // The connection might elevate the importance of the service's capabilities.
@@ -2813,8 +2812,7 @@ public abstract class OomAdjuster {
             return true;
         } else if (app.getSetProcState() >= client.getSetProcState()) {
             return true;
-        } else if (cr.hasFlag(Context.BIND_INCLUDE_CAPABILITIES
-                            | Context.BIND_BYPASS_USER_NETWORK_RESTRICTIONS)
+        } else if (cr.canAffectCapabilities()
                 && (app.getSetCapability() & client.getSetCapability())
                             != PROCESS_CAPABILITY_NONE) {
             return true;

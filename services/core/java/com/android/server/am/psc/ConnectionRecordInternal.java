@@ -16,7 +16,11 @@
 
 package com.android.server.am.psc;
 
+import static android.app.ActivityManager.PROCESS_CAPABILITY_FOREGROUND_LOCATION;
+import static android.app.ActivityManager.PROCESS_CAPABILITY_NONE;
+
 import android.annotation.NonNull;
+import android.app.ActivityManager.ProcessCapability;
 import android.app.ActivityManager.ProcessState;
 import android.content.Context;
 import android.ravenwood.annotation.RavenwoodKeepWholeClass;
@@ -174,7 +178,21 @@ public abstract class ConnectionRecordInternal implements OomAdjusterImpl.Connec
     @Override
     public boolean canAffectCapabilities() {
         return hasFlag(Context.BIND_INCLUDE_CAPABILITIES
+                | Context.BIND_INCLUDE_FOREGROUND_LOCATION_CAPABILITY
                 | Context.BIND_BYPASS_USER_NETWORK_RESTRICTIONS);
+    }
+
+    /** Returns the capabilities of the client that this binding passes on to the service. */
+    public @ProcessCapability int getIncludedCapabilities(
+            @ProcessCapability int clientCapability) {
+        if (hasFlag(Context.BIND_INCLUDE_CAPABILITIES)) {
+            return clientCapability;
+        }
+        if (hasFlag(Context.BIND_INCLUDE_FOREGROUND_LOCATION_CAPABILITY)
+                && notHasFlag(Context.BIND_NOT_FOREGROUND)) {
+            return clientCapability & PROCESS_CAPABILITY_FOREGROUND_LOCATION;
+        }
+        return PROCESS_CAPABILITY_NONE;
     }
 
     @Override

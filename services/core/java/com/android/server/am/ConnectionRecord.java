@@ -298,6 +298,9 @@ final class ConnectionRecord extends ConnectionRecordInternal {
         if (hasFlag(Context.BIND_INCLUDE_CAPABILITIES)) {
             sb.append("CAPS ");
         }
+        if (hasFlag(Context.BIND_INCLUDE_FOREGROUND_LOCATION_CAPABILITY)) {
+            sb.append("LOCCAPS ");
+        }
         if (hasFlag(Context.BIND_ALLOW_FREEZE)) {
             sb.append("!CPU ");
         }

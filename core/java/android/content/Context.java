@@ -780,6 +780,15 @@ public abstract class Context {
     public static final long BIND_SIMULATE_ALLOW_FREEZE = 0x8_0000_0000L;
 
     /**
+     * Flag for {@link #bindService}: like {@link #BIND_INCLUDE_CAPABILITIES}, but passes on only
+     * {@link ActivityManager#PROCESS_CAPABILITY_FOREGROUND_LOCATION} of the client, when the
+     * client has it, and only while the binding does not carry {@link #BIND_NOT_FOREGROUND}.
+     *
+     * @hide
+     */
+    public static final long BIND_INCLUDE_FOREGROUND_LOCATION_CAPABILITY = 0x10_0000_0000L;
+
+    /**
      * These bind flags reduce the strength of the binding such that we shouldn't
      * consider it as pulling the process up to the level of the one that is bound to it.
      * @hide
