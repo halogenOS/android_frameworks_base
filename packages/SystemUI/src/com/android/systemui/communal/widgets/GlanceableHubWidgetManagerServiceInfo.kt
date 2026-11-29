@@ -31,5 +31,5 @@ class GlanceableHubWidgetManagerServiceInfo(context: Context, userHandle: UserHa
         /* action= */ null,
         UserHandle.getUid(userHandle.identifier, UserHandle.getCallingAppId()),
         ComponentName(context.packageName, GlanceableHubWidgetManagerService::class.java.name),
-        BIND_AUTO_CREATE,
+        BIND_AUTO_CREATE.toLong(),
     )

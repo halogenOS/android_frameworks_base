@@ -155,9 +155,10 @@ public interface ServiceWatcher {
         protected final @Nullable String mAction;
         protected final int mUid;
         protected final ComponentName mComponentName;
-        private final int mFlags;
+        private final long mFlags;
 
-        private static final int DEFAULT_FLAGS =
+        /** Flags used when binding the service unless other flags are given. */
+        public static final long DEFAULT_FLAGS =
                 BIND_AUTO_CREATE | BIND_NOT_FOREGROUND | BIND_NOT_VISIBLE;
 
         protected BoundServiceInfo(String action, ResolveInfo resolveInfo) {
@@ -169,7 +170,8 @@ public interface ServiceWatcher {
             this(action, uid, componentName, DEFAULT_FLAGS);
         }
 
-        protected BoundServiceInfo(String action, int uid, ComponentName componentName, int flags) {
+        protected BoundServiceInfo(String action, int uid, ComponentName componentName,
+                long flags) {
             mAction = action;
             mUid = uid;
             mComponentName = Objects.requireNonNull(componentName);
@@ -192,7 +194,7 @@ public interface ServiceWatcher {
         }
 
         /** Returns flags used when binding the service. */
-        public int getFlags() {
+        public long getFlags() {
             return mFlags;
         }
 
@@ -300,6 +302,14 @@ public interface ServiceWatcher {
      * will always fail if the ServiceWatcher is not currently registered.
      */
     void runOnBinder(BinderOperation operation);
+
+    /**
+     * Sets whether the service is bound without {@link Context#BIND_NOT_FOREGROUND}, so that the
+     * binding may raise it to a foreground state. Otherwise the service is bound with the flags of
+     * its {@link BoundServiceInfo}. Applies to the current binding at once and to every later
+     * binding.
+     */
+    void setBindingForeground(boolean foreground);
 
     /**
      * Dumps ServiceWatcher information.
