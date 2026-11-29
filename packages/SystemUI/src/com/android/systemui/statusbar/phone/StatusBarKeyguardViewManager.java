@@ -775,10 +775,12 @@ public class StatusBarKeyguardViewManager implements RemoteInputController.Callb
                             Overlays.Bouncer,
                             TAG + "#showBouncerOrKeyguard"
                     );
+                    mViewMediatorCallback.userActivity();
                 } else {
                     if (mPrimaryBouncerInteractor.show(/* isScrimmed= */ true, reason)) {
                         mAttemptsToShowBouncer = 0;
                         mCentralSurfaces.hideKeyguard();
+                        mViewMediatorCallback.userActivity();
                     } else {
                         if (mAttemptsToShowBouncer > 6) {
                             mAttemptsToShowBouncer = 0;
