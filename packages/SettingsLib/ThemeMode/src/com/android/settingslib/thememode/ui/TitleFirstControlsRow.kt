@@ -7,58 +7,42 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
-import com.android.settingslib.thememode.R
 
 class TitleFirstControlsRow
 @JvmOverloads
 constructor(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, attrs) {
 
-    private val titleId: Int
-    private lateinit var title: TextView
-    private lateinit var titleFrame: View
+    private lateinit var title: View
     private lateinit var controls: View
     private var areControlsBelowTitle = false
 
-    init {
-        val attributes = context.obtainStyledAttributes(attrs, R.styleable.TitleFirstControlsRow)
-        titleId =
-            attributes.getResourceId(
-                R.styleable.TitleFirstControlsRow_titleFirstControlsRowTitle,
-                NO_ID,
-            )
-        attributes.recycle()
-        require(titleId != NO_ID) { "TitleFirstControlsRow needs titleFirstControlsRowTitle" }
-    }
-
     override fun onFinishInflate() {
         super.onFinishInflate()
-        check(childCount == 2) { "TitleFirstControlsRow holds 2 children, not $childCount" }
-        title = requireViewById(titleId)
-        titleFrame = generateSequence<View>(title) { it.parent as? View }.first { it.parent === this }
-        controls = (0 until childCount).map(::getChildAt).first { it !== titleFrame }
+        check(childCount == 2) {
+            "TitleFirstControlsRow holds the title and the controls, not $childCount children"
+        }
+        title = getChildAt(0)
+        controls = getChildAt(1)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val rowWidth = MeasureSpec.getSize(widthMeasureSpec)
         val contentWidth = rowWidth - paddingLeft - paddingRight
         measureChildWithin(controls, contentWidth, MeasureSpec.AT_MOST, heightMeasureSpec)
-        measureChildWithin(
-            titleFrame,
-            contentWidth - controls.widthWithMargins,
-            MeasureSpec.AT_MOST,
-            heightMeasureSpec,
-        )
-        areControlsBelowTitle = !title.fitsOnOneLine
+        // Measured without a width limit, the title is as wide as its text on one line. The choice
+        // uses that measured width, not the text layout of the title: a view that takes its size
+        // from the measure cache keeps the text layout of an earlier measure.
+        measureChildWithin(title, 0, MeasureSpec.UNSPECIFIED, heightMeasureSpec)
+        areControlsBelowTitle = title.widthWithMargins + controls.widthWithMargins > contentWidth
         if (areControlsBelowTitle) {
-            measureChildWithin(titleFrame, contentWidth, MeasureSpec.AT_MOST, heightMeasureSpec)
+            measureChildWithin(title, contentWidth, MeasureSpec.AT_MOST, heightMeasureSpec)
             measureChildWithin(controls, contentWidth, MeasureSpec.EXACTLY, heightMeasureSpec)
         }
         val contentHeight =
             if (areControlsBelowTitle) {
-                titleFrame.heightWithMargins + controls.heightWithMargins
+                title.heightWithMargins + controls.heightWithMargins
             } else {
-                maxOf(titleFrame.heightWithMargins, controls.heightWithMargins)
+                maxOf(title.heightWithMargins, controls.heightWithMargins)
             }
         val rowHeight = maxOf(contentHeight + paddingTop + paddingBottom, suggestedMinimumHeight)
         setMeasuredDimension(rowWidth, resolveSize(rowHeight, heightMeasureSpec))
@@ -66,11 +50,11 @@ constructor(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, 
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         if (areControlsBelowTitle) {
-            layoutChild(titleFrame, start = 0, top = paddingTop)
-            layoutChild(controls, start = 0, top = paddingTop + titleFrame.heightWithMargins)
+            layoutChild(title, start = 0, top = paddingTop)
+            layoutChild(controls, start = 0, top = paddingTop + title.heightWithMargins)
         } else {
             val contentWidth = width - paddingLeft - paddingRight
-            layoutChild(titleFrame, start = 0, top = centeredTop(titleFrame))
+            layoutChild(title, start = 0, top = centeredTop(title))
             layoutChild(
                 controls,
                 start = contentWidth - controls.widthWithMargins,
@@ -137,9 +121,4 @@ constructor(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, 
         get() =
             if (visibility == GONE) 0
             else measuredHeight + margins.topMargin + margins.bottomMargin
-
-    private val TextView.fitsOnOneLine: Boolean
-        get() =
-            visibility == GONE ||
-                layout?.let { it.lineCount == 1 && it.getEllipsisCount(0) == 0 } ?: true
 }
