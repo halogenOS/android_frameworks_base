@@ -56,15 +56,6 @@ class BiometricUnlockLogger @Inject constructor(@BiometricLog private val logBuf
         )
     }
 
-    fun logUdfpsAttemptThresholdMet(consecutiveFailedAttempts: Int) {
-        logBuffer.log(
-            TAG,
-            DEBUG,
-            { int1 = consecutiveFailedAttempts },
-            { "udfpsAttemptThresholdMet consecutiveFailedAttempts=$int1" },
-        )
-    }
-
     fun logCalculateModeForFingerprintUnlockingAllowed(
         deviceInteractive: Boolean,
         keyguardShowing: Boolean,

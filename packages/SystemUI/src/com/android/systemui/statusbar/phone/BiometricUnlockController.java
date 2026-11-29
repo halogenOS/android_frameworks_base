@@ -62,7 +62,6 @@ import com.android.systemui.keyguard.shared.model.TransitionStep;
 import com.android.systemui.log.SessionTracker;
 import com.android.systemui.media.NotificationMediaManager;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
-import com.android.systemui.res.R;
 import com.android.systemui.scene.domain.interactor.SceneInteractor;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.scene.shared.model.Overlays;
@@ -95,7 +94,6 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
     private static final long BIOMETRIC_WAKELOCK_TIMEOUT_MS = 15 * 1000;
     private static final String BIOMETRIC_WAKE_LOCK_NAME = "wake-and-unlock:wakelock";
     private static final UiEventLogger UI_EVENT_LOGGER = new UiEventLoggerImpl();
-    private static final int UDFPS_ATTEMPTS_BEFORE_SHOW_BOUNCER = 3;
 
     @IntDef(prefix = { "MODE_" }, value = {
             MODE_NONE,
@@ -183,7 +181,6 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
     private final KeyguardStateController mKeyguardStateController;
     private final NotificationShadeWindowController mNotificationShadeWindowController;
     private final SessionTracker mSessionTracker;
-    private final int mConsecutiveFpFailureThreshold;
     private int mMode;
     private BiometricSourceType mBiometricType;
     private KeyguardViewController mKeyguardViewController;
@@ -208,8 +205,6 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
     private final Lazy<SelectedUserInteractor> mSelectedUserInteractor;
     private final KeyguardTransitionInteractor mKeyguardTransitionInteractor;
     private final Lazy<SceneInteractor> mSceneInteractor;
-    private long mLastFpFailureUptimeMillis;
-    private int mNumConsecutiveFpFailures;
 
     private static final class PendingAuthenticated {
         public final int userId;
@@ -337,8 +332,6 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
         mKeyguardViewMediator = keyguardViewMediator;
         mKeyguardStateController = keyguardStateController;
         mHandler = handler;
-        mConsecutiveFpFailureThreshold = resources.getInteger(
-                R.integer.fp_consecutive_failure_time_ms);
         mKeyguardBypassController = keyguardBypassController;
         mKeyguardBypassController.setUnlockController(this);
         mMetricsLogger = metricsLogger;
@@ -820,25 +813,6 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
                     MODE_ONLY_WAKE,
                     BiometricUnlockSource.Companion.fromBiometricSourceType(biometricSourceType)
             );
-        } else if (biometricSourceType == BiometricSourceType.FINGERPRINT
-                && mUpdateMonitor.isOpticalUdfpsSupported()) {
-            long currUptimeMillis = mSystemClock.uptimeMillis();
-            if (currUptimeMillis - mLastFpFailureUptimeMillis < mConsecutiveFpFailureThreshold) {
-                mNumConsecutiveFpFailures += 1;
-            } else {
-                mNumConsecutiveFpFailures = 1;
-            }
-            mLastFpFailureUptimeMillis = currUptimeMillis;
-
-            if (mNumConsecutiveFpFailures >= UDFPS_ATTEMPTS_BEFORE_SHOW_BOUNCER) {
-                mLogger.logUdfpsAttemptThresholdMet(mNumConsecutiveFpFailures);
-                startWakeAndUnlock(
-                        MODE_SHOW_BOUNCER,
-                        BiometricUnlockSource.Companion.fromBiometricSourceType(biometricSourceType)
-                );
-                UI_EVENT_LOGGER.log(BiometricUiEvent.BIOMETRIC_BOUNCER_SHOWN, getSessionId());
-                mNumConsecutiveFpFailures = 0;
-            }
         }
 
         cleanup();
@@ -898,8 +872,6 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
         for (BiometricUnlockEventsListener listener : mBiometricUnlockEventsListeners) {
             listener.onResetMode();
         }
-        mNumConsecutiveFpFailures = 0;
-        mLastFpFailureUptimeMillis = 0;
     }
 
     @VisibleForTesting
@@ -942,11 +914,6 @@ public class BiometricUnlockController extends KeyguardUpdateMonitorCallback imp
         pw.println(" BiometricUnlockController:");
         pw.print("   mMode="); pw.println(mMode);
         pw.print("   mWakeLock="); pw.println(mWakeLock);
-        if (mUpdateMonitor.isUdfpsSupported()) {
-            pw.print("   mNumConsecutiveFpFailures="); pw.println(mNumConsecutiveFpFailures);
-            pw.print("   time since last failure=");
-            pw.println(mSystemClock.uptimeMillis() - mLastFpFailureUptimeMillis);
-        }
     }
 
     /**
