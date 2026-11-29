@@ -35,6 +35,7 @@ android_library {
         "PluginCoreLib",
         "SystemUIClocks-CommonLib",
         "SystemUIPluginLib",
+        "SystemUISharedLib",
         "SystemUIUnfoldLib",
         "dagger2",
         "jsr330",
