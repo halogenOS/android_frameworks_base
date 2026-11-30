@@ -46,6 +46,7 @@ import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.res.R
 import com.android.systemui.shade.NotificationPanelView
 import com.android.systemui.shade.ShadeDisplayAware
+import com.android.systemui.shared.customization.data.SensorLocation
 import com.android.systemui.statusbar.VibratorHelper
 import com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor
 import com.google.android.msdl.domain.MSDLPlayer
@@ -141,11 +142,7 @@ constructor(
                     str2 = "(${udfpsLocation.centerX}, ${udfpsLocation.centerY})"
                     str3 = "${authController.udfpsLocation}"
                 }
-                centerIcon(
-                    Point(udfpsLocation.centerX.toInt(), udfpsLocation.centerY.toInt()),
-                    udfpsLocation.radius,
-                    constraintSet,
-                )
+                placeIcon(udfpsIconRect(udfpsLocation), constraintSet)
             }
         } else {
             centerIcon(
@@ -166,16 +163,10 @@ constructor(
 
     @VisibleForTesting
     internal fun centerIcon(center: Point, radius: Float, constraintSet: ConstraintSet) {
-        val sensorRect =
-            Rect().apply {
-                set(
-                    center.x - radius.toInt(),
-                    center.y - radius.toInt(),
-                    center.x + radius.toInt(),
-                    center.y + radius.toInt(),
-                )
-            }
+        placeIcon(iconRect(center, radius), constraintSet)
+    }
 
+    private fun placeIcon(sensorRect: Rect, constraintSet: ConstraintSet) {
         val iconId = deviceEntryIconViewId
 
         constraintSet.apply {
@@ -200,5 +191,19 @@ constructor(
 
     companion object {
         private const val TAG = "DefaultDeviceEntrySection"
+
+        fun udfpsIconRect(udfpsLocation: SensorLocation): Rect =
+            iconRect(
+                center = Point(udfpsLocation.centerX.toInt(), udfpsLocation.centerY.toInt()),
+                radius = udfpsLocation.radius,
+            )
+
+        private fun iconRect(center: Point, radius: Float): Rect =
+            Rect(
+                center.x - radius.toInt(),
+                center.y - radius.toInt(),
+                center.x + radius.toInt(),
+                center.y + radius.toInt(),
+            )
     }
 }

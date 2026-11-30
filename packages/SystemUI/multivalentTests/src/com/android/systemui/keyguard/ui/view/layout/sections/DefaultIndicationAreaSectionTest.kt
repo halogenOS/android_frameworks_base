@@ -22,12 +22,14 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
-import com.android.systemui.Flags as AConfigFlags
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.keyguard.ui.viewmodel.DeviceEntryIconViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardIndicationAreaViewModel
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.KeyguardIndicationController
+import com.android.systemui.util.mockito.whenever
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,6 +42,7 @@ class DefaultIndicationAreaSectionTest : SysuiTestCase() {
 
     @Mock private lateinit var keyguardIndicationAreaViewModel: KeyguardIndicationAreaViewModel
     @Mock private lateinit var indicationController: KeyguardIndicationController
+    @Mock private lateinit var deviceEntryIconViewModel: DeviceEntryIconViewModel
 
     private lateinit var underTest: DefaultIndicationAreaSection
 
@@ -51,6 +54,7 @@ class DefaultIndicationAreaSectionTest : SysuiTestCase() {
                 context,
                 keyguardIndicationAreaViewModel,
                 indicationController,
+                { deviceEntryIconViewModel },
             )
     }
 
@@ -63,6 +67,7 @@ class DefaultIndicationAreaSectionTest : SysuiTestCase() {
 
     @Test
     fun applyConstraints() {
+        whenever(deviceEntryIconViewModel.isUdfpsSupported).thenReturn(MutableStateFlow(false))
         val cs = ConstraintSet()
         underTest.applyConstraints(cs)
 
