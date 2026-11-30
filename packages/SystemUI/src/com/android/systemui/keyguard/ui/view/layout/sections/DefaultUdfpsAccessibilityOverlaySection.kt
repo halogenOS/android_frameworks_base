@@ -25,6 +25,7 @@ import com.android.systemui.deviceentry.ui.view.UdfpsAccessibilityOverlay
 import com.android.systemui.deviceentry.ui.viewmodel.DeviceEntryUdfpsAccessibilityOverlayViewModel
 import com.android.systemui.keyguard.domain.interactor.KeyguardTouchHandlingInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardSection
+import com.android.systemui.keyguard.ui.view.KeyguardIndicationArea.BottomGap
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.util.boundsOnScreen
@@ -37,6 +38,7 @@ constructor(
     @ShadeDisplayAware private val context: Context,
     private val viewModel: DeviceEntryUdfpsAccessibilityOverlayViewModel,
     private val keyguardTouchHandlingInteractor: KeyguardTouchHandlingInteractor,
+    private val resolveBottomGap: IndicationBottomGapResolver,
 ) : KeyguardSection() {
     private val viewId = R.id.udfps_accessibility_overlay
     private var cachedConstraintLayout: ConstraintLayout? = null
@@ -55,16 +57,40 @@ constructor(
             connect(viewId, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
             connect(viewId, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
 
-            create(R.id.udfps_accessibility_overlay_top_guideline, ConstraintSet.HORIZONTAL)
-            setGuidelinePercent(R.id.udfps_accessibility_overlay_top_guideline, .5f)
-            connect(
-                viewId,
-                ConstraintSet.TOP,
-                R.id.udfps_accessibility_overlay_top_guideline,
-                ConstraintSet.BOTTOM,
-            )
-
-            connect(viewId, ConstraintSet.BOTTOM, R.id.keyguard_indication_area, ConstraintSet.TOP)
+            when (val bottomGap = resolveBottomGap()) {
+                is BottomGap.RowsAbove -> {
+                    connect(
+                        viewId,
+                        ConstraintSet.TOP,
+                        ConstraintSet.PARENT_ID,
+                        ConstraintSet.TOP,
+                        bottomGap.rowsBottomInParent,
+                    )
+                    connect(
+                        viewId,
+                        ConstraintSet.BOTTOM,
+                        ConstraintSet.PARENT_ID,
+                        ConstraintSet.BOTTOM,
+                    )
+                }
+                is BottomGap.Fixed,
+                is BottomGap.RowsBelow -> {
+                    create(R.id.udfps_accessibility_overlay_top_guideline, ConstraintSet.HORIZONTAL)
+                    setGuidelinePercent(R.id.udfps_accessibility_overlay_top_guideline, .5f)
+                    connect(
+                        viewId,
+                        ConstraintSet.TOP,
+                        R.id.udfps_accessibility_overlay_top_guideline,
+                        ConstraintSet.BOTTOM,
+                    )
+                    connect(
+                        viewId,
+                        ConstraintSet.BOTTOM,
+                        R.id.keyguard_indication_area,
+                        ConstraintSet.TOP,
+                    )
+                }
+            }
         }
         val udfpsAccessibilityOverlay =
             cachedConstraintLayout?.findViewById<UdfpsAccessibilityOverlay>(

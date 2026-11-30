@@ -25,6 +25,7 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.constraintlayout.widget.ConstraintSet.BOTTOM
 import androidx.constraintlayout.widget.ConstraintSet.TOP
+import com.android.systemui.keyguard.domain.interactor.KeyguardIndicationPositionInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardSection
 import com.android.systemui.res.R
 import com.android.systemui.shade.NotificationPanelView
@@ -40,21 +41,30 @@ constructor(
     private val sharedNotificationContainer: SharedNotificationContainer,
     private val sharedNotificationContainerViewModel: SharedNotificationContainerViewModel,
     private val sharedNotificationContainerBinder: SharedNotificationContainerBinder,
+    private val indicationPositionInteractor: KeyguardIndicationPositionInteractor,
 ) : KeyguardSection() {
     private val placeHolderId = R.id.nssl_placeholder
     private var disposableHandle: DisposableHandle? = null
 
     /**
-     * Align the notification placeholder bottom to the top of either the lock icon or the ambient
-     * indication area, whichever is higher.
+     * Align the notification placeholder bottom to the top of the lock icon, the ambient indication
+     * area or, while it sits above the under-display fingerprint sensor, the indication area,
+     * whichever is higher.
      */
     protected fun addNotificationPlaceholderBarrier(constraintSet: ConstraintSet) {
+        val viewsBelowNotifications = buildList {
+            add(R.id.device_entry_icon_view)
+            add(R.id.ambient_indication_container)
+            if (indicationPositionInteractor.isAboveUdfps.value) {
+                add(R.id.keyguard_indication_area)
+            }
+        }
         constraintSet.apply {
             createBarrier(
                 R.id.nssl_placeholder_barrier_bottom,
                 Barrier.TOP,
                 0,
-                *intArrayOf(R.id.device_entry_icon_view, R.id.ambient_indication_container),
+                *viewsBelowNotifications.toIntArray(),
             )
             connect(placeHolderId, BOTTOM, R.id.nssl_placeholder_barrier_bottom, TOP)
         }

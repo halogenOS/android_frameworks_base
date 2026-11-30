@@ -12867,6 +12867,16 @@ public final class Settings {
         public static final String LOCKSCREEN_SHOW_WALLET = "lockscreen_show_wallet";
 
         /**
+         * Whether the lock screen indication line sits above the under-display fingerprint sensor
+         * instead of below it. Has no effect without an under-display fingerprint sensor.
+         *
+         * @hide
+         */
+        @Readable
+        public static final String LOCK_SCREEN_INDICATION_ABOVE_UDFPS =
+                "lock_screen_indication_above_udfps";
+
+        /**
          * Whether to use the lockscreen double-line clock
          *
          * @hide
