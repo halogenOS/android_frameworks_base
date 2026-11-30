@@ -8,9 +8,10 @@ package com.android.server.graphics.fonts;
 import android.annotation.NonNull;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.os.LocaleList;
 import android.text.FontConfig;
 import android.util.Slog;
+
+import com.android.server.fontstores.FontConfigs;
 
 import java.io.File;
 import java.io.IOException;
@@ -75,9 +76,8 @@ final class FontPackages {
                             .applicationInfo;
                     final FontPackageCopies.Copy copy =
                             FontPackageCopies.copyFonts(packageName, info.sourceDir);
-                    final FontConfig.NamedFamilyList family = new FontConfig.NamedFamilyList(
-                            Collections.singletonList(readFontFamily(copy.fontFiles())),
-                            packageName /* name */, null /* fallback */);
+                    final FontConfig.NamedFamilyList family = FontConfigs.namedFamilyListOf(
+                            packageName, readFonts(copy.fontFiles()));
                     packages.put(family.getName(), new FontPackage(info, family));
                     keptCopyDirs.add(copy.dir());
                 } catch (PackageManager.NameNotFoundException e) {
@@ -93,13 +93,12 @@ final class FontPackages {
         }
     }
 
-    private static FontConfig.FontFamily readFontFamily(List<File> fontFiles) throws IOException {
+    private static List<FontConfig.Font> readFonts(List<File> fontFiles) throws IOException {
         final List<FontConfig.Font> fonts = new ArrayList<>();
         for (File fontFile : fontFiles) {
-            fonts.add(OtfFontFileParser.readFont(fontFile));
+            fonts.add(OtfFontFileParser.readFontFile(fontFile).getFont());
         }
-        return new FontConfig.FontFamily(fonts, LocaleList.getEmptyLocaleList(),
-                FontConfig.FontFamily.VARIANT_DEFAULT);
+        return fonts;
     }
 
     boolean isEmpty() {
@@ -132,14 +131,7 @@ final class FontPackages {
      * replaces the font family of {@code config} that has the same name.
      */
     @NonNull FontConfig addFamiliesTo(@NonNull FontConfig config) {
-        final List<FontConfig.NamedFamilyList> namedFamilies =
-                new ArrayList<>(config.getNamedFamilyLists());
-        namedFamilies.removeIf(family -> contains(family.getName()));
-        for (FontPackage fontPackage : mPackages.values()) {
-            namedFamilies.add(fontPackage.family());
-        }
-        return new FontConfig(config.getFontFamilies(), config.getAliases(), namedFamilies,
-                config.getLocaleFallbackCustomizations(), config.getLastModifiedTimeMillis(),
-                config.getConfigVersion());
+        return FontConfigs.withNamedFamilies(config,
+                mPackages.values().stream().map(FontPackage::family).toList());
     }
 }

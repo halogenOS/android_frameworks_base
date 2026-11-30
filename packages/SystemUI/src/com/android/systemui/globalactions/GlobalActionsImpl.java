@@ -16,8 +16,10 @@ package com.android.systemui.globalactions;
 
 import static android.app.StatusBarManager.DISABLE2_GLOBAL_ACTIONS;
 
+import android.annotation.Nullable;
 import android.content.Context;
 
+import com.android.internal.statusbar.RebootTarget;
 import com.android.systemui.plugins.GlobalActions;
 import com.android.systemui.shade.ShadeController;
 import com.android.systemui.statusbar.CommandQueue;
@@ -77,8 +79,9 @@ public class GlobalActionsImpl implements GlobalActions, CommandQueue.Callbacks 
     }
 
     @Override
-    public void showShutdownUi(boolean isReboot, String reason) {
-        mShutdownUi.showShutdownUi(isReboot, reason);
+    public void showShutdownUi(boolean isReboot, String reason,
+            @Nullable RebootTarget rebootTarget) {
+        mShutdownUi.showShutdownUi(isReboot, reason, rebootTarget);
         mShadeController.instantCollapseShade();
     }
     @Override

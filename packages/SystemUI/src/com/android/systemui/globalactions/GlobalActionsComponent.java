@@ -14,11 +14,13 @@
 
 package com.android.systemui.globalactions;
 
+import android.annotation.Nullable;
 import android.content.Context;
 import android.os.RemoteException;
 import android.os.ServiceManager;
 
 import com.android.internal.statusbar.IStatusBarService;
+import com.android.internal.statusbar.RebootTarget;
 import com.android.systemui.CoreStartable;
 import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.plugins.GlobalActions;
@@ -28,6 +30,8 @@ import com.android.systemui.statusbar.CommandQueue.Callbacks;
 import com.android.systemui.statusbar.phone.StatusBarKeyguardViewManager;
 import com.android.systemui.statusbar.policy.ExtensionController;
 import com.android.systemui.statusbar.policy.ExtensionController.Extension;
+
+import java.util.List;
 
 import javax.inject.Inject;
 import javax.inject.Provider;
@@ -78,8 +82,9 @@ public class GlobalActionsComponent implements CoreStartable, Callbacks, GlobalA
     }
 
     @Override
-    public void handleShowShutdownUi(boolean isReboot, String reason) {
-        mExtension.get().showShutdownUi(isReboot, reason);
+    public void handleShowShutdownUi(boolean isReboot, String reason,
+            @Nullable RebootTarget rebootTarget) {
+        mExtension.get().showShutdownUi(isReboot, reason, rebootTarget);
     }
 
     @Override
@@ -123,6 +128,24 @@ public class GlobalActionsComponent implements CoreStartable, Callbacks, GlobalA
         try {
             mBarService.reboot(safeMode);
         } catch (RemoteException e) {
+        }
+    }
+
+    @Override
+    public List<RebootTarget> getRebootTargets() {
+        try {
+            return mBarService.getRebootTargets();
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    @Override
+    public void rebootToTarget(RebootTarget target) {
+        try {
+            mBarService.rebootToTarget(target);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
         }
     }
 }

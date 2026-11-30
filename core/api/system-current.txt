@@ -9274,6 +9274,7 @@ package android.media.audiopolicy {
   public class AudioMix implements android.os.Parcelable {
     method public int describeContents();
     method public int getMixState();
+    method public boolean hasPerAppDirectOutputs();
     method @FlaggedApi("android.media.audio.dap_injection_starve_management") public boolean isPersistent();
     method public void writeToParcel(@NonNull android.os.Parcel, int);
     field @NonNull public static final android.os.Parcelable.Creator<android.media.audiopolicy.AudioMix> CREATOR;
@@ -9289,6 +9290,7 @@ package android.media.audiopolicy {
     method public android.media.audiopolicy.AudioMix build() throws IllegalArgumentException;
     method @NonNull public android.media.audiopolicy.AudioMix.Builder setDevice(@NonNull android.media.AudioDeviceInfo) throws IllegalArgumentException;
     method @NonNull public android.media.audiopolicy.AudioMix.Builder setFormat(@NonNull android.media.AudioFormat) throws IllegalArgumentException;
+    method @NonNull public android.media.audiopolicy.AudioMix.Builder setPerAppDirectOutputs(boolean);
     method @FlaggedApi("android.media.audio.dap_injection_starve_management") @NonNull public android.media.audiopolicy.AudioMix.Builder setPersistent(boolean);
     method @NonNull public android.media.audiopolicy.AudioMix.Builder setRouteFlags(int) throws IllegalArgumentException;
   }
@@ -9347,6 +9349,11 @@ package android.media.audiopolicy {
     field public static final int POLICY_STATUS_UNREGISTERED = 1; // 0x1
   }
 
+  public static interface AudioPolicy.AppSinkDeviceCallback {
+    method public void onAppSinkDeviceAdded(int, @NonNull android.media.AudioDeviceAttributes, @NonNull android.os.ParcelFileDescriptor);
+    method public void onAppSinkDeviceRemoved(@NonNull android.media.AudioDeviceAttributes);
+  }
+
   public abstract static class AudioPolicy.AudioPolicyFocusListener {
     ctor public AudioPolicy.AudioPolicyFocusListener();
     method public void onAudioFocusAbandon(android.media.AudioFocusInfo);
@@ -9370,6 +9377,7 @@ package android.media.audiopolicy {
     ctor public AudioPolicy.Builder(android.content.Context);
     method @NonNull public android.media.audiopolicy.AudioPolicy.Builder addMix(@NonNull android.media.audiopolicy.AudioMix) throws IllegalArgumentException;
     method @NonNull public android.media.audiopolicy.AudioPolicy build();
+    method @NonNull public android.media.audiopolicy.AudioPolicy.Builder setAppSinkDeviceCallback(@NonNull java.util.concurrent.Executor, @NonNull android.media.audiopolicy.AudioPolicy.AppSinkDeviceCallback);
     method public void setAudioPolicyFocusListener(android.media.audiopolicy.AudioPolicy.AudioPolicyFocusListener);
     method public void setAudioPolicyStatusListener(android.media.audiopolicy.AudioPolicy.AudioPolicyStatusListener);
     method @NonNull public android.media.audiopolicy.AudioPolicy.Builder setAudioPolicyVolumeCallback(@NonNull android.media.audiopolicy.AudioPolicy.AudioPolicyVolumeCallback);

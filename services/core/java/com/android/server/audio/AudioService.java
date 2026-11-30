@@ -248,6 +248,7 @@ import android.os.HwBinder;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.Message;
+import android.os.ParcelFileDescriptor;
 import android.os.PermissionEnforcer;
 import android.os.PersistableBundle;
 import android.os.PowerManager;
@@ -315,6 +316,7 @@ import com.android.server.utils.EventLogger;
 import com.android.server.wm.ActivityTaskManagerInternal;
 
 import java.io.FileDescriptor;
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -1771,6 +1773,7 @@ public class AudioService extends IAudioService.Stub
                 mVolumeController);
 
         AudioSystem.setErrorCallback(mAudioSystemCallback);
+        AudioSystem.setAppSinkDeviceCallback(mAppSinkDeviceCallback);
 
         updateAudioHalPids();
 
@@ -2367,6 +2370,7 @@ public class AudioService extends IAudioService.Stub
         synchronized (mAudioPolicies) {
             ArrayList<AudioPolicyProxy> invalidProxies = new ArrayList<>();
             for (AudioPolicyProxy policy : mAudioPolicies.values()) {
+                policy.reportAllAppSinkDevicesRemoved();
                 final int status = policy.connectMixes();
                 if (status != AudioSystem.SUCCESS) {
                     // note that PERMISSION_DENIED may also indicate trouble getting to APService
@@ -15333,6 +15337,7 @@ public class AudioService extends IAudioService.Stub
                             AudioAttributes.USAGE_VOICE_COMMUNICATION)) {
                 requireModifyRouting |= true;
             }
+            requireModifyRouting |= mix.hasPerAppDirectOutputs();
         }
 
         if (requireCaptureAudioOrMediaOutputPerm
@@ -16077,6 +16082,53 @@ public class AudioService extends IAudioService.Stub
         }
     }
 
+    private final AudioSystem.AppSinkDeviceCallback mAppSinkDeviceCallback =
+            new AudioSystem.AppSinkDeviceCallback() {
+        public void onAppSinkDeviceAdded(String regId, int uid, AudioDeviceAttributes device,
+                ParcelFileDescriptor ring) {
+            mAudioHandler.post(() -> handleAppSinkDeviceAdded(regId, uid, device, ring));
+        }
+
+        public void onAppSinkDeviceRemoved(String regId, AudioDeviceAttributes device) {
+            mAudioHandler.post(() -> handleAppSinkDeviceRemoved(regId, device));
+        }
+    };
+
+    private void handleAppSinkDeviceAdded(String regId, int uid, AudioDeviceAttributes device,
+            ParcelFileDescriptor ring) {
+        try (ring) {
+            synchronized (mAudioPolicies) {
+                final AudioPolicyProxy policy = findPolicyWithPerAppDirectOutputsMix(regId);
+                if (policy != null) {
+                    policy.reportAppSinkDeviceAdded(regId, uid, device, ring);
+                    return;
+                }
+            }
+            Log.w(TAG, "Releasing app sink device " + device + " of unregistered mix " + regId);
+            if (AudioSystem.releaseAppSinkDevice(device) != AudioSystem.SUCCESS) {
+                Log.e(TAG, "Failed to release app sink device " + device);
+            }
+        } catch (IOException e) {
+            Log.e(TAG, "Failed to close the ring of app sink device " + device, e);
+        }
+    }
+
+    private void handleAppSinkDeviceRemoved(String regId, AudioDeviceAttributes device) {
+        synchronized (mAudioPolicies) {
+            for (AudioPolicyProxy policy : mAudioPolicies.values()) {
+                policy.reportAppSinkDeviceRemoved(regId, device);
+            }
+        }
+    }
+
+    @GuardedBy("mAudioPolicies")
+    private @Nullable AudioPolicyProxy findPolicyWithPerAppDirectOutputsMix(String regId) {
+        return mAudioPolicies.values().stream()
+                .filter(policy -> policy.hasPerAppDirectOutputsMix(regId))
+                .findFirst()
+                .orElse(null);
+    }
+
     //======================
     // Audio policy callbacks from AudioSystem for recording configuration updates
     //======================
@@ -16287,6 +16339,12 @@ public class AudioService extends IAudioService.Stub
                 new HashMap<>();
 
         final IMediaProjection mProjection;
+
+        private record ReportedAppSinkDevice(String regId, AudioDeviceAttributes device) {}
+
+        @GuardedBy("mAudioPolicies")
+        private final Set<ReportedAppSinkDevice> mAppSinkDevices = new HashSet<>();
+
         private final class UnregisterOnStopCallback extends IMediaProjectionCallback.Stub {
             public void onStop() {
                 unregisterAudioPolicyAsync(mPolicyCallback);
@@ -16371,6 +16429,47 @@ public class AudioService extends IAudioService.Stub
 
         String getRegistrationId() {
             return getRegistration();
+        }
+
+        boolean hasPerAppDirectOutputsMix(String regId) {
+            synchronized (mMixes) {
+                return mMixes.stream().anyMatch(mix ->
+                        mix.hasPerAppDirectOutputs() && mix.getRegistration().equals(regId));
+            }
+        }
+
+        @GuardedBy("mAudioPolicies")
+        void reportAppSinkDeviceAdded(String regId, int uid, AudioDeviceAttributes device,
+                ParcelFileDescriptor ring) {
+            mAppSinkDevices.add(new ReportedAppSinkDevice(regId, device));
+            try {
+                mPolicyCallback.notifyAppSinkDeviceAdded(uid, device, ring);
+            } catch (RemoteException e) {
+                Log.e(TAG, "Can't call notifyAppSinkDeviceAdded() on IAudioPolicyCallback "
+                        + mPolicyCallback.asBinder(), e);
+            }
+        }
+
+        @GuardedBy("mAudioPolicies")
+        void reportAppSinkDeviceRemoved(String regId, AudioDeviceAttributes device) {
+            if (mAppSinkDevices.remove(new ReportedAppSinkDevice(regId, device))) {
+                notifyAppSinkDeviceRemoved(device);
+            }
+        }
+
+        @GuardedBy("mAudioPolicies")
+        void reportAllAppSinkDevicesRemoved() {
+            mAppSinkDevices.forEach(reported -> notifyAppSinkDeviceRemoved(reported.device()));
+            mAppSinkDevices.clear();
+        }
+
+        private void notifyAppSinkDeviceRemoved(AudioDeviceAttributes device) {
+            try {
+                mPolicyCallback.notifyAppSinkDeviceRemoved(device);
+            } catch (RemoteException e) {
+                Log.e(TAG, "Can't call notifyAppSinkDeviceRemoved() on IAudioPolicyCallback "
+                        + mPolicyCallback.asBinder(), e);
+            }
         }
 
         void release() {

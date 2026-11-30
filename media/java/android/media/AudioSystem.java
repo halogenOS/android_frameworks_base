@@ -36,6 +36,7 @@ import android.media.audiopolicy.AudioProductStrategy;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.Parcel;
+import android.os.ParcelFileDescriptor;
 import android.os.Vibrator;
 import android.ravenwood.annotation.RavenwoodKeepPartialClass;
 import android.ravenwood.annotation.RavenwoodKeepStaticInitializer;
@@ -1076,6 +1077,58 @@ public class AudioSystem
         cb.onDeviceFormatRequested(new AudioDeviceAttributes(deviceType, address),
                 new AudioFormat.Builder().setSampleRate(sampleRate).setEncoding(encoding).build(),
                 trackPortId);
+    }
+
+    /**
+     * @hide
+     * Handles the devices that audio policy adds and removes for the apps that play on a direct
+     * output of their own, through a mix with per-app direct outputs
+     */
+    public interface AppSinkDeviceCallback {
+        /**
+         * Called when the app with {@code uid} plays on {@code device} of the mix registered as
+         * {@code regId}. Its frames are written to {@code ring}, whose header states their
+         * format, and which the callback owns and closes.
+         */
+        void onAppSinkDeviceAdded(@NonNull String regId, int uid,
+                @NonNull AudioDeviceAttributes device, @NonNull ParcelFileDescriptor ring);
+
+        /** Called when {@code device} of the mix registered as {@code regId} is gone. */
+        void onAppSinkDeviceRemoved(@NonNull String regId, @NonNull AudioDeviceAttributes device);
+    }
+
+    @GuardedBy("AudioSystem.class")
+    private static AppSinkDeviceCallback sAppSinkDeviceCallback;
+
+    /** @hide */
+    public static void setAppSinkDeviceCallback(@NonNull AppSinkDeviceCallback cb) {
+        synchronized (AudioSystem.class) {
+            sAppSinkDeviceCallback = Objects.requireNonNull(cb);
+            native_register_app_sink_device_callbacks();
+        }
+    }
+
+    /**
+     * @hide
+     * Closes the output of an app sink device that no policy received, so that its app plays on
+     * its normal output again.
+     */
+    public static native int releaseAppSinkDevice(@NonNull AudioDeviceAttributes device);
+
+    private static AppSinkDeviceCallback getAppSinkDeviceCallback() {
+        synchronized (AudioSystem.class) {
+            return sAppSinkDeviceCallback;
+        }
+    }
+
+    private static void appSinkDeviceAddedCallbackFromNative(String regId, int uid,
+            AudioDeviceAttributes device, ParcelFileDescriptor ring) {
+        getAppSinkDeviceCallback().onAppSinkDeviceAdded(regId, uid, device, ring);
+    }
+
+    private static void appSinkDeviceRemovedCallbackFromNative(String regId,
+            AudioDeviceAttributes device) {
+        getAppSinkDeviceCallback().onAppSinkDeviceRemoved(regId, device);
     }
 
     /*
@@ -2385,6 +2438,8 @@ public class AudioSystem
     private static native void native_register_vol_range_init_req_callback();
 
     private static native void native_register_device_format_request_callback();
+
+    private static native void native_register_app_sink_device_callbacks();
 
     // must be kept in sync with value in include/system/audio.h
     /** @hide */ public static final int AUDIO_HW_SYNC_INVALID = 0;

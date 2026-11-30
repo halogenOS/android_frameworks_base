@@ -301,24 +301,20 @@ public final class FontUpdateRequest implements Parcelable {
         }
 
         /**
-         * Read a {@link Family} instance from a family-shaped element in XML.
-         *
-         * <p>The parser is assumed to be positioned on the opening tag. The wrapping tag name is
-         * captured dynamically so the same reader works for both {@code <family>} and wrappers
-         * like {@code <customFamily>}.
+         * Read a {@link Family} instance from &lt;family&gt; element in XML
          *
          * For the XML format, see {@link Font} class comment.
          *
-         * @param parser an XML parser that points at the family start tag.
+         * @param parser an XML parser that points &lt;family&gt; element.
          * @return an {@link Family} instance
          */
         public static @NonNull Family readFromXml(@NonNull XmlPullParser parser)
                 throws XmlPullParserException, IOException {
             List<Font> fonts = new ArrayList<>();
-            if (parser.getEventType() != XmlPullParser.START_TAG) {
-                throw new IOException("Unexpected parser state: must be START_TAG");
+            if (parser.getEventType() != XmlPullParser.START_TAG
+                    || !parser.getName().equals(TAG_FAMILY)) {
+                throw new IOException("Unexpected parser state: must be START_TAG with family");
             }
-            final String wrappingTag = parser.getName();
             String name = parser.getAttributeValue(null, ATTR_NAME);
             String langStr = parser.getAttributeValue(null, ATTR_LANG);
             LocaleList lang = langStr == null ? null : LocaleList.forLanguageTags(langStr);
@@ -335,8 +331,7 @@ public final class FontUpdateRequest implements Parcelable {
             while ((type = parser.next()) != XmlPullParser.END_DOCUMENT) {
                 if (type == XmlPullParser.START_TAG && parser.getName().equals(TAG_FONT)) {
                     fonts.add(Font.readFromXml(parser));
-                } else if (type == XmlPullParser.END_TAG
-                        && parser.getName().equals(wrappingTag)) {
+                } else if (type == XmlPullParser.END_TAG && parser.getName().equals(TAG_FAMILY)) {
                     break;
                 }
             }

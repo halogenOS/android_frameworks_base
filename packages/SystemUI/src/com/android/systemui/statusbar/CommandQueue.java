@@ -71,6 +71,7 @@ import com.android.internal.statusbar.IAddTileResultCallback;
 import com.android.internal.statusbar.IStatusBar;
 import com.android.internal.statusbar.IUndoMediaTransferCallback;
 import com.android.internal.statusbar.LetterboxDetails;
+import com.android.internal.statusbar.RebootTarget;
 import com.android.internal.statusbar.StatusBarIcon;
 import com.android.internal.util.GcUtils;
 import com.android.internal.view.AppearanceRegion;
@@ -386,7 +387,8 @@ public class CommandQueue extends IStatusBar.Stub implements
         default void showPinningEscapeToast() { }
         default void handleShowGlobalActionsMenu() { }
         default void handleShowOrHideGlobalActionsMenu() { }
-        default void handleShowShutdownUi(boolean isReboot, String reason) { }
+        default void handleShowShutdownUi(boolean isReboot, String reason,
+                @Nullable RebootTarget rebootTarget) { }
 
         default void showWirelessChargingAnimation(int batteryLevel) {  }
 
@@ -1134,11 +1136,15 @@ public class CommandQueue extends IStatusBar.Stub implements
     }
 
     @Override
-    public void showShutdownUi(boolean isReboot, String reason) {
+    public void showShutdownUi(boolean isReboot, String reason,
+            @Nullable RebootTarget rebootTarget) {
         synchronized (mLock) {
             mHandler.removeMessages(MSG_SHOW_SHUTDOWN_UI);
-            mHandler.obtainMessage(MSG_SHOW_SHUTDOWN_UI, isReboot ? 1 : 0, 0, reason)
-                    .sendToTarget();
+            final SomeArgs args = SomeArgs.obtain();
+            args.argi1 = isReboot ? 1 : 0;
+            args.arg1 = reason;
+            args.arg2 = rebootTarget;
+            mHandler.obtainMessage(MSG_SHOW_SHUTDOWN_UI, args).sendToTarget();
         }
     }
 
@@ -1839,9 +1845,12 @@ public class CommandQueue extends IStatusBar.Stub implements
                     }
                     break;
                 case MSG_SHOW_SHUTDOWN_UI:
+                    args = (SomeArgs) msg.obj;
                     for (Callbacks callback : mCallbacks) {
-                        callback.handleShowShutdownUi(msg.arg1 != 0, (String) msg.obj);
+                        callback.handleShowShutdownUi(args.argi1 != 0, (String) args.arg1,
+                                (RebootTarget) args.arg2);
                     }
+                    args.recycle();
                     break;
                 case MSG_SET_TOP_APP_HIDES_STATUS_BAR:
                     for (Callbacks callback : mCallbacks) {

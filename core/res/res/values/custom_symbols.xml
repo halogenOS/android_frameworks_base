@@ -73,4 +73,7 @@
   <java-symbol type="integer" name="config_darkToneSurfaceContainerHighest" />
 
   <java-symbol type="string" name="config_dimOverlayPackage" />
+
+  <java-symbol type="array" name="config_additionalRebootTargetReasons" />
+  <java-symbol type="array" name="config_additionalRebootTargetNames" />
 </resources>

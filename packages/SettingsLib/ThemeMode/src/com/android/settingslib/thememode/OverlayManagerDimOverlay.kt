@@ -32,13 +32,13 @@ class OverlayManagerDimOverlay(private val context: Context) : DimOverlay {
                 if (targetPackage == null) {
                     emit(DimOverlayState.Missing)
                 } else {
-                    emitAll(overlayChanges(targetPackage).map { readState() })
+                    emitAll(overlayChanges(targetPackage).map { currentState })
                 }
             }
             .distinctUntilChanged()
 
     override fun setEnabled(isEnabled: Boolean): DimOverlaySetResult {
-        if (readState().isEnabled == isEnabled) return DimOverlaySetResult.Unchanged
+        if (currentState.isEnabled == isEnabled) return DimOverlaySetResult.Unchanged
         return try {
             overlayManager.setEnabled(packageName, isEnabled, user)
             DimOverlaySetResult.Changed
@@ -49,10 +49,11 @@ class OverlayManagerDimOverlay(private val context: Context) : DimOverlay {
         }
     }
 
-    private fun readState(): DimOverlayState =
-        overlayManager.getOverlayInfo(packageName, user)?.let {
-            DimOverlayState.Installed(it.isEnabled)
-        } ?: DimOverlayState.Missing
+    override val currentState: DimOverlayState
+        get() =
+            overlayManager.getOverlayInfo(packageName, user)?.let {
+                DimOverlayState.Installed(it.isEnabled)
+            } ?: DimOverlayState.Missing
 
     private fun overlayChanges(targetPackage: String): Flow<Unit> =
         callbackFlow {

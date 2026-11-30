@@ -414,46 +414,6 @@ public class FontManager {
 
 
     /**
-     * Installs a user-provided font file to the system without fs-verity verification.
-     *
-     * <p>The caller must hold {@code INSTALL_CUSTOM_FONTS}. The font file is validated as a
-     * valid OpenType file but is not gated on a trusted-provider signature.
-     *
-     * @param fd a file descriptor opened for reading on the font file
-     * @return a result code
-     * @hide
-     */
-    @RequiresPermission(Manifest.permission.INSTALL_CUSTOM_FONTS)
-    public @ResultCode int installCustomFontFile(@NonNull ParcelFileDescriptor fd) {
-        try {
-            return mIFontManager.installCustomFontFile(fd);
-        } catch (RemoteException e) {
-            throw e.rethrowFromSystemServer();
-        }
-    }
-
-    /**
-     * Registers a font family composed of already-installed custom font files.
-     *
-     * <p>Each request in {@code familyRequests} must describe a family via
-     * {@link FontUpdateRequest#TYPE_UPDATE_FONT_FAMILY}. The caller must hold
-     * {@code INSTALL_CUSTOM_FONTS}.
-     *
-     * @param familyRequests family-definition requests to commit
-     * @return a result code
-     * @hide
-     */
-    @RequiresPermission(Manifest.permission.INSTALL_CUSTOM_FONTS)
-    public @ResultCode int installCustomFontFamily(
-            @NonNull List<FontUpdateRequest> familyRequests) {
-        try {
-            return mIFontManager.installCustomFontFamily(familyRequests);
-        } catch (RemoteException e) {
-            throw e.rethrowFromSystemServer();
-        }
-    }
-
-    /**
      * Removes a previously installed custom font family.
      *
      * <p>If the family is currently set as the active system font, the activation overlay is
@@ -564,37 +524,19 @@ public class FontManager {
     }
 
     /**
-     * Installs a user-provided font file and registers it as a single-font family in one call.
-     *
-     * <p>The font file is parsed inside the system service to extract its PostScript name, which
-     * is used as the family identifier. The caller must hold {@code INSTALL_CUSTOM_FONTS}.
-     *
-     * @param fd a file descriptor opened for reading on the font file
-     * @return the family name (PostScript name) of the installed font
-     * @throws android.os.ServiceSpecificException with a {@link ResultCode} on failure
-     * @hide
-     */
-    @RequiresPermission(Manifest.permission.INSTALL_CUSTOM_FONTS)
-    public @NonNull String installCustomFontFamilyFromFile(@NonNull ParcelFileDescriptor fd) {
-        try {
-            return mIFontManager.installCustomFontFamilyFromFile(fd);
-        } catch (RemoteException e) {
-            throw e.rethrowFromSystemServer();
-        }
-    }
-
-    /**
      * Installs one or more user-provided font files, clustering them into font families by their
      * embedded typographic family name and augmenting any already-installed family of the same
      * name with the new weight/style variants.
      *
      * <p>Use this to install a complete family at once (e.g. Regular + Bold + Italic) or to add
      * variants to a family that was installed earlier. Both static and variable fonts are
-     * supported. The caller must hold {@code INSTALL_CUSTOM_FONTS}.
+     * supported. A file that is no usable font is skipped, and the other files are still
+     * installed. The caller must hold {@code INSTALL_CUSTOM_FONTS}.
      *
      * @param fds file descriptors opened for reading on the font files
      * @return the names of the families that were created or augmented
-     * @throws android.os.ServiceSpecificException with a {@link ResultCode} on failure
+     * @throws android.os.ServiceSpecificException with the {@link ResultCode} of the first file
+     *         when every file is refused
      * @hide
      */
     @RequiresPermission(Manifest.permission.INSTALL_CUSTOM_FONTS)

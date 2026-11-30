@@ -53,12 +53,14 @@ public class ShutdownUiTest extends SysuiTestCase {
     ShutdownUi mShutdownUi;
     @Mock
     NearbyManager mNearbyManager;
+    @Mock
+    RestartModes mRestartModes;
 
     @Before
     public void setUp() throws Exception {
         MockitoAnnotations.initMocks(this);
         mContext = spy(mContext);
-        mShutdownUi = new ShutdownUi(mContext, mNearbyManager);
+        mShutdownUi = new ShutdownUi(mContext, mNearbyManager, mRestartModes);
     }
 
     @Test
@@ -157,7 +159,7 @@ public class ShutdownUiTest extends SysuiTestCase {
         Resources mockResources = spy(mContext.getResources());
         when(mContext.getResources()).thenReturn(mockResources);
 
-        Dialog dialog = mShutdownUi.showShutdownUi(false, "test");
+        Dialog dialog = mShutdownUi.showShutdownUi(false, "test", null);
         try {
             verify(mockResources).getFloat(
                     eq(com.android.systemui.res.R.dimen.shutdown_scrim_behind_alpha));

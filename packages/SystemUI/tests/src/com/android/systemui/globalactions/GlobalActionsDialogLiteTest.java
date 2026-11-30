@@ -154,6 +154,7 @@ public class GlobalActionsDialogLiteTest extends SysuiTestCase {
     @Mock private PowerManager mPowerManager;
     @Mock private EmergencyAffordanceManager mEmergencyAffordanceManager;
     @Mock private ScreenshotHelper mScreenshotHelper;
+    @Mock private RestartModeSheet mRestartModeSheet;
 
     private TestableLooper mTestableLooper;
     private SecureSettings mSecureSettings;
@@ -1805,7 +1806,8 @@ public class GlobalActionsDialogLiteTest extends SysuiTestCase {
                 mBroadcastSender,
                 mEmergencyAffordanceManager,
                 mScreenshotHelper,
-                mDelegateFactory);
+                mDelegateFactory,
+                mRestartModeSheet);
         globalActionsDialogLite.setZeroDialogPressDelayForTesting();
         return globalActionsDialogLite;
     }

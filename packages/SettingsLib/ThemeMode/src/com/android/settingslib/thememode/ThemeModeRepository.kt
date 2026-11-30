@@ -4,20 +4,24 @@
 package com.android.settingslib.thememode
 
 import android.util.Log
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 
 class ThemeModeRepository(private val nightMode: NightMode, private val dimOverlay: DimOverlay) {
 
     val state: Flow<ThemeModeState> =
-        combine(nightMode.isActiveFlow, dimOverlay.state) { isNightMode, dimOverlayState ->
-            ThemeModeState(
-                selected = ThemeMode.of(isNightMode, dimOverlayState.isEnabled),
-                available = ThemeMode.availableWith(dimOverlayState),
-            )
-        }
+        merge(nightMode.isActiveFlow, dimOverlay.state)
+            .map { readState() }
+            .distinctUntilChanged()
 
-    fun apply(mode: ThemeMode): ThemeModeResult =
+    suspend fun apply(mode: ThemeMode): ThemeModeResult = applyAwaitingNightMode {
         when (mode.dimOverlayChange) {
             DimOverlayChange.KEEP ->
                 setNightModeKeepingSchedule(mode.isNightMode, hasChangedDimOverlay = false)
@@ -32,9 +36,34 @@ class ThemeModeRepository(private val nightMode: NightMode, private val dimOverl
                     isNightMode = mode.isNightMode,
                 )
         }
+    }
 
-    fun applyNightMode(isNightMode: Boolean): ThemeModeResult =
+    suspend fun applyNightMode(isNightMode: Boolean): ThemeModeResult = applyAwaitingNightMode {
         setNightModeKeepingSchedule(isNightMode, hasChangedDimOverlay = false)
+    }
+
+    private fun readState(): ThemeModeState {
+        val dimOverlayState = dimOverlay.currentState
+        return ThemeModeState(
+            selected = ThemeMode.of(nightMode.isActive, dimOverlayState.isEnabled),
+            available = ThemeMode.availableWith(dimOverlayState),
+        )
+    }
+
+    private suspend fun applyAwaitingNightMode(apply: () -> ThemeModeResult): ThemeModeResult =
+        coroutineScope {
+            val nightModeChange =
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    nightMode.isActiveFlow.drop(1).first()
+                }
+            apply().also { result ->
+                if ((result as? ThemeModeResult.Applied)?.hasChangedNightMode == true) {
+                    nightModeChange.await()
+                } else {
+                    nightModeChange.cancel()
+                }
+            }
+        }
 
     private fun setDimOverlayAndNightMode(
         isDimOverlayEnabled: Boolean,

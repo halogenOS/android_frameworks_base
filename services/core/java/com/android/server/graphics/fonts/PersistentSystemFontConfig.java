@@ -42,10 +42,8 @@ import java.util.Set;
     private static final String TAG_ROOT = "fontConfig";
     private static final String TAG_LAST_MODIFIED_DATE = "lastModifiedDate";
     private static final String TAG_UPDATED_FONT_DIR = "updatedFontDir";
-    private static final String TAG_CUSTOM_FONT_DIR = "customFontDir";
     private static final String TAG_FAMILY = "family";
     private static final String TAG_FALLBACK_CHAIN = "fallback-chain";
-    private static final String TAG_CUSTOM_FAMILY = "customFamily";
     private static final String ATTR_VALUE = "value";
     private static final String ATTR_PRIORITY = "priority";
 
@@ -57,10 +55,8 @@ import java.util.Set;
     /* package */ static class Config {
         public long lastModifiedMillis;
         public final Set<String> updatedFontDirs = new ArraySet<>();
-        public final Set<String> customFontDirs = new ArraySet<>();
         public final List<FontUpdateRequest.Family> fontFamilies = new ArrayList<>();
         public final List<PrioritizedFamily> prioritizedFamilyList = new ArrayList<>();
-        public final List<FontUpdateRequest.Family> customFontFamilies = new ArrayList<>();
     }
 
     /**
@@ -90,9 +86,6 @@ import java.util.Set;
                     case TAG_UPDATED_FONT_DIR:
                         out.updatedFontDirs.add(getAttribute(parser, ATTR_VALUE));
                         break;
-                    case TAG_CUSTOM_FONT_DIR:
-                        out.customFontDirs.add(getAttribute(parser, ATTR_VALUE));
-                        break;
                     case TAG_FAMILY:
                         // updatableFontMap is not ready here. We get the base file names by passing
                         // empty fontDir, and resolve font paths later.
@@ -111,10 +104,6 @@ import java.util.Set;
                             return;
                         }
                         out.prioritizedFamilyList.add(prioritizedFamily);
-                        break;
-                    case TAG_CUSTOM_FAMILY:
-                        out.customFontFamilies.add(
-                                FontUpdateRequest.Family.readFromXml(parser));
                         break;
                     default:
                         Slog.w(TAG, "Skipping unknown tag: " + tag);
@@ -141,11 +130,6 @@ import java.util.Set;
             out.attribute(null, ATTR_VALUE, dir);
             out.endTag(null, TAG_UPDATED_FONT_DIR);
         }
-        for (String dir : config.customFontDirs) {
-            out.startTag(null, TAG_CUSTOM_FONT_DIR);
-            out.attribute(null, ATTR_VALUE, dir);
-            out.endTag(null, TAG_CUSTOM_FONT_DIR);
-        }
         List<FontUpdateRequest.Family> fontFamilies = config.fontFamilies;
         for (int i = 0; i < fontFamilies.size(); i++) {
             FontUpdateRequest.Family fontFamily = fontFamilies.get(i);
@@ -161,13 +145,6 @@ import java.util.Set;
             FontUpdateRequest.Family.writeFamilyToXml(out, fontFamily);
             out.endTag(null, TAG_FAMILY);
             out.endTag(null, TAG_FALLBACK_CHAIN);
-        }
-        List<FontUpdateRequest.Family> customFamilies = config.customFontFamilies;
-        for (int i = 0; i < customFamilies.size(); i++) {
-            FontUpdateRequest.Family fontFamily = customFamilies.get(i);
-            out.startTag(null, TAG_CUSTOM_FAMILY);
-            FontUpdateRequest.Family.writeFamilyToXml(out, fontFamily);
-            out.endTag(null, TAG_CUSTOM_FAMILY);
         }
         out.endTag(null, TAG_ROOT);
 

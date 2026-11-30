@@ -123,6 +123,7 @@ import com.android.internal.statusbar.IStatusBarService;
 import com.android.internal.statusbar.IUndoMediaTransferCallback;
 import com.android.internal.statusbar.LetterboxDetails;
 import com.android.internal.statusbar.NotificationVisibility;
+import com.android.internal.statusbar.RebootTarget;
 import com.android.internal.statusbar.RegisterStatusBarResult;
 import com.android.internal.statusbar.StatusBarIcon;
 import com.android.internal.util.DumpUtils;
@@ -187,6 +188,8 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
     static final long REQUEST_LISTENING_OTHER_USER_NOOP = 242194868L;
 
     private final Context mContext;
+    private final RebootTargets mRebootTargets;
+    private final ThreadLocal<RebootTarget> mRebootTargetBeingStarted = new ThreadLocal<>();
 
     private final Handler mHandler = new Handler();
     private NotificationDelegate mNotificationDelegate;
@@ -346,6 +349,7 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
     public StatusBarManagerService(Context context) {
         super(PermissionEnforcer.fromContext(context));
         mContext = context;
+        mRebootTargets = new RebootTargets(context.getResources());
 
         LocalServices.addService(StatusBarManagerInternal.class, mInternalService);
 
@@ -634,7 +638,9 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
             if (!mContext.getResources().getBoolean(R.bool.config_showSysuiShutdown)) {
                 return false;
             }
-            return runWithStatusBarIfPresent(bar -> bar.showShutdownUi(isReboot, reason));
+            RebootTarget rebootTarget = mRebootTargetBeingStarted.get();
+            return runWithStatusBarIfPresent(
+                    bar -> bar.showShutdownUi(isReboot, reason, rebootTarget));
         }
 
         @Override
@@ -1678,18 +1684,46 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
         String reason = safeMode
                 ? PowerManager.REBOOT_SAFE_MODE
                 : PowerManager.SHUTDOWN_USER_REQUESTED;
+        startReboot(reason, () -> {
+            // ShutdownThread displays UI, so give it a UI context.
+            if (safeMode) {
+                ShutdownThread.rebootSafeMode(getUiContext(), true);
+            } else {
+                ShutdownThread.reboot(getUiContext(), reason, false);
+            }
+        });
+    }
+
+    @Override
+    public List<RebootTarget> getRebootTargets() {
+        enforceStatusBarService();
+        return mRebootTargets.getAll();
+    }
+
+    @Override
+    public void rebootToTarget(RebootTarget target) {
+        enforceStatusBarService();
+        enforceValidCallingUser();
+        String reason = mRebootTargets.reasonOf(target);
+        if (reason == null) {
+            throw new IllegalArgumentException("Not a reboot target: " + target);
+        }
+        startReboot(reason, () -> {
+            mRebootTargetBeingStarted.set(target);
+            try {
+                ShutdownThread.reboot(getUiContext(), reason, false);
+            } finally {
+                mRebootTargetBeingStarted.remove();
+            }
+        });
+    }
+
+    private void startReboot(String reason, Runnable reboot) {
         ShutdownCheckPoints.recordCheckPoint(Binder.getCallingPid(), reason);
         final long identity = Binder.clearCallingIdentity();
         try {
             mNotificationDelegate.prepareForPossibleShutdown();
-            mHandler.post(() -> {
-                // ShutdownThread displays UI, so give it a UI context.
-                if (safeMode) {
-                    ShutdownThread.rebootSafeMode(getUiContext(), true);
-                } else {
-                    ShutdownThread.reboot(getUiContext(), reason, false);
-                }
-            });
+            mHandler.post(reboot);
         } finally {
             Binder.restoreCallingIdentity(identity);
         }

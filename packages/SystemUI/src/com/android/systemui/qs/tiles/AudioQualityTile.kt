@@ -23,6 +23,7 @@ import com.android.settingslib.bluetooth.LocalBluetoothManager
 import com.android.settingslib.bluetooth.audioquality.AudioQualityServiceClient
 import com.android.settingslib.bluetooth.audioquality.currentLevelIndex
 import com.android.settingslib.bluetooth.audioquality.formatSummary
+import com.android.settingslib.bluetooth.audioquality.hasUserSetting
 import com.android.settingslib.bluetooth.audioquality.isAdjustable
 import com.android.systemui.animation.Expandable
 import com.android.systemui.bluetooth.bluetoothDeviceDetailsIntent
@@ -49,9 +50,9 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 
 /**
- * Shows the codec and the audio quality level on the active A2DP headset. A tap steps to the next
- * level, a long press opens the Settings page for the headset, or the Bluetooth settings while no
- * headset is active.
+ * Shows the codec and the audio quality on the active A2DP headset. A tap steps to the next level,
+ * or opens the Settings page for a headset on LDAC, where its bitrate is set. A long press opens
+ * the Settings page for the headset, or the Bluetooth settings while no headset is active.
  */
 class AudioQualityTile
 @Inject
@@ -104,7 +105,7 @@ constructor(
                         .flatMapLatest { device ->
                             device?.let {
                                 audioQualityClient.qualityFlow(it).map { quality ->
-                                    ActiveHeadset(it, quality)
+                                    ActiveHeadset(it, quality?.takeIf(AudioQuality::isConnected))
                                 }
                             } ?: flowOf(null)
                         }
@@ -128,8 +129,12 @@ constructor(
 
     override fun handleClick(expandable: Expandable?) {
         val headset = activeHeadset ?: return
-        val level = headset.quality?.nextLevel ?: return
-        audioQualityClient.setLevel(headset.device, level)
+        val quality = headset.quality ?: return
+        if (quality.ldac != null) {
+            handleLongClick(expandable)
+        } else {
+            quality.nextLevel?.let { audioQualityClient.setLevel(headset.device, it) }
+        }
     }
 
     override fun getLongClickIntent(): Intent =
@@ -147,7 +152,7 @@ constructor(
         state.label = tileLabel
         state.contentDescription = state.label
         state.state =
-            if (quality?.isAdjustable == true) Tile.STATE_ACTIVE else Tile.STATE_UNAVAILABLE
+            if (quality?.hasUserSetting == true) Tile.STATE_ACTIVE else Tile.STATE_UNAVAILABLE
         state.secondaryLabel =
             quality?.formatSummary(mContext)
                 ?: mContext.getString(R.string.quick_settings_audio_quality_no_headset)

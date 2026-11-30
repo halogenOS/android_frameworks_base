@@ -14,20 +14,26 @@
 
 package com.android.systemui.plugins;
 
+import android.annotation.Nullable;
+
+import com.android.internal.statusbar.RebootTarget;
 import com.android.systemui.plugins.GlobalActions.GlobalActionsManager;
 import com.android.systemui.plugins.annotations.DependsOn;
 import com.android.systemui.plugins.annotations.ProvidesInterface;
+
+import java.util.List;
 
 @ProvidesInterface(action = GlobalActions.ACTION, version = GlobalActions.VERSION)
 @DependsOn(target = GlobalActionsManager.class)
 public interface GlobalActions extends Plugin {
 
     String ACTION = "com.android.systemui.action.PLUGIN_GLOBAL_ACTIONS";
-    int VERSION = 2;
+    int VERSION = 3;
 
     void showGlobalActions(GlobalActionsManager manager);
     void showOrHideGlobalActions(GlobalActionsManager manager);
-    default void showShutdownUi(boolean isReboot, String reason) {
+    default void showShutdownUi(boolean isReboot, String reason,
+            @Nullable RebootTarget rebootTarget) {
     }
 
     default void destroy() {
@@ -35,12 +41,14 @@ public interface GlobalActions extends Plugin {
 
     @ProvidesInterface(version = GlobalActionsManager.VERSION)
     public interface GlobalActionsManager {
-        int VERSION = 1;
+        int VERSION = 2;
 
         void onGlobalActionsShown();
         void onGlobalActionsHidden();
 
         void shutdown();
         void reboot(boolean safeMode);
+        List<RebootTarget> getRebootTargets();
+        void rebootToTarget(RebootTarget target);
     }
 }

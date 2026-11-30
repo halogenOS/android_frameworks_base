@@ -82,9 +82,8 @@ system_optimized_java_defaults {
                     shrink: true,
                     ignore_warnings: false,
                     // Note that this proguard config is very conservative, only shrinking the
-                    // permission subpackage and the jarjar'ed Kotlin stdlib of the charging,
-                    // binderflow and bluetoothaudioquality subpackages to prune unused Kotlin
-                    // dependencies.
+                    // permission subpackage and the Kotlin stdlib that each Kotlin service
+                    // library renames with jarjar, to prune unused Kotlin dependencies.
                     proguard_flags_files: ["proguard_permission.flags"],
                 },
                 // Explicitly configure R8 to preserve debug info, as this path should

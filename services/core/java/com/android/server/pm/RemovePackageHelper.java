@@ -213,6 +213,7 @@ final class RemovePackageHelper {
                 }
             }
         }
+        mSharedLibraries.removeRuntimeAppOverlayLPw(pkg.getPackageName());
 
         r = null;
 

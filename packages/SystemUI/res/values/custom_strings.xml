@@ -52,4 +52,20 @@
     <string name="screenrecord_video_codec_hevc" translatable="false">HEVC</string>
     <string name="screenrecord_video_codec_vp9" translatable="false">VP9</string>
     <string name="screenrecord_video_codec_av1" translatable="false">AV1</string>
+
+    <!-- Restart modes (power menu) -->
+    <!-- Title of the dialog that lists restart modes after holding Restart in the power menu [CHAR LIMIT=30] -->
+    <string name="global_action_advanced_restart_title">Restart modes</string>
+    <!-- Title of the confirmation dialog before restarting into a mode chosen from the list [CHAR LIMIT=40] -->
+    <string name="global_action_advanced_restart_confirm_title">Restart into <xliff:g id="mode" example="Recovery">%1$s</xliff:g>?</string>
+    <!-- Row of the list that contains restart modes: restart into safe mode [CHAR LIMIT=20] -->
+    <string name="global_action_advanced_restart_safe_mode">Safe mode</string>
+    <!-- Row of the list that contains restart modes: restart into recovery [CHAR LIMIT=20] -->
+    <string name="global_action_advanced_restart_recovery">Recovery</string>
+    <!-- Row of the list that contains restart modes: restart into the bootloader [CHAR LIMIT=20] -->
+    <string name="global_action_advanced_restart_bootloader">Bootloader</string>
+    <!-- Row of the list that contains restart modes: restart into recovery for sideloading [CHAR LIMIT=20] -->
+    <string name="global_action_advanced_restart_sideload">Sideload</string>
+    <!-- Row of the list that contains restart modes: restart into fastbootd [CHAR LIMIT=20] -->
+    <string name="global_action_advanced_restart_fastbootd">Fastbootd</string>
 </resources>

@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.Flow
 interface DimOverlay {
     val state: Flow<DimOverlayState>
 
+    val currentState: DimOverlayState
+
     fun setEnabled(isEnabled: Boolean): DimOverlaySetResult
 }
 

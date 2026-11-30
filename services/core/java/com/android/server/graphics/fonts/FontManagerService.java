@@ -24,10 +24,8 @@ import android.app.ActivityManagerInternal;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.fonts.FontFamily;
-import android.graphics.fonts.FontFileUtil;
 import android.graphics.fonts.FontManager;
 import android.graphics.fonts.FontUpdateRequest;
-import android.graphics.fonts.FontStyle;
 import android.graphics.fonts.SystemFonts;
 import android.os.Build;
 import android.os.ServiceSpecificException;
@@ -57,6 +55,11 @@ import com.android.server.SystemServerInitThreadPool;
 import com.android.server.om.OverlayManagerInternal;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.SystemService;
+import com.android.server.fontstores.FontFileRefusal;
+import com.android.server.fontstores.FontFileStaging;
+import com.android.server.fontstores.InstallResult;
+import com.android.server.fontstores.InstalledFontStore;
+import com.android.server.fontstores.StagedFonts;
 import com.android.text.flags.Flags;
 
 import java.io.File;
@@ -68,10 +71,8 @@ import java.io.PrintWriter;
 import java.nio.ByteBuffer;
 import java.nio.DirectByteBuffer;
 import java.nio.NioUtils;
-import java.nio.channels.FileChannel;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -85,6 +86,7 @@ public final class FontManagerService extends IFontManager.Stub {
 
     private static final String FONT_FILES_DIR = "/data/fonts/files";
     private static final String CONFIG_XML_FILE = "/data/fonts/config/config.xml";
+    private static final String INSTALLED_FONTS_DIR = "/data/fonts/installed";
 
     /** The font packages on the system image, found at boot. */
     @NonNull
@@ -144,54 +146,6 @@ public final class FontManagerService extends IFontManager.Stub {
 
     @android.annotation.EnforcePermission(android.Manifest.permission.INSTALL_CUSTOM_FONTS)
     @Override
-    public int installCustomFontFile(@NonNull ParcelFileDescriptor fd) {
-        super.installCustomFontFile_enforcePermission();
-        try {
-            synchronized (mUpdatableFontDirLock) {
-                if (mUpdatableFontDir == null) {
-                    return FontManager.RESULT_ERROR_FONT_UPDATER_DISABLED;
-                }
-                mUpdatableFontDir.installCustomFontFile(fd.getFileDescriptor());
-                updateSerializedFontMap();
-                mUserFontOverlays.applyFontForStartedUsers();
-                return FontManager.RESULT_SUCCESS;
-            }
-        } catch (SystemFontException e) {
-            Slog.e(TAG, "Failed to install custom font file", e);
-            return e.getErrorCode();
-        } finally {
-            try {
-                fd.close();
-            } catch (IOException e) {
-                Slog.w(TAG, "Failed to close fd", e);
-            }
-        }
-    }
-
-    @android.annotation.EnforcePermission(android.Manifest.permission.INSTALL_CUSTOM_FONTS)
-    @Override
-    public int installCustomFontFamily(@NonNull List<FontUpdateRequest> familyRequests) {
-        super.installCustomFontFamily_enforcePermission();
-        try {
-            synchronized (mUpdatableFontDirLock) {
-                if (mUpdatableFontDir == null) {
-                    return FontManager.RESULT_ERROR_FONT_UPDATER_DISABLED;
-                }
-                mUpdatableFontDir.updateCustomFonts(familyRequests);
-                updateSerializedFontMap();
-                mUserFontOverlays.applyFontForStartedUsers();
-                return FontManager.RESULT_SUCCESS;
-            }
-        } catch (SystemFontException e) {
-            Slog.e(TAG, "Failed to install custom font family", e);
-            return e.getErrorCode();
-        } finally {
-            closeFileDescriptors(familyRequests);
-        }
-    }
-
-    @android.annotation.EnforcePermission(android.Manifest.permission.INSTALL_CUSTOM_FONTS)
-    @Override
     public int removeCustomFontFamily(@NonNull String familyName) {
         super.removeCustomFontFamily_enforcePermission();
         if (mFontPackages.contains(familyName)) {
@@ -199,18 +153,18 @@ public final class FontManagerService extends IFontManager.Stub {
                     + familyName);
             return FontManager.RESULT_ERROR_INVALID_FONT_NAME;
         }
-        try {
-            synchronized (mUpdatableFontDirLock) {
-                if (mUpdatableFontDir == null) {
-                    return FontManager.RESULT_ERROR_FONT_UPDATER_DISABLED;
+        synchronized (mUpdatableFontDirLock) {
+            try {
+                if (!mInstalledFonts.remove(familyName)) {
+                    Slog.e(TAG, "Custom font family not installed: " + familyName);
+                    return FontManager.RESULT_ERROR_FONT_NOT_FOUND;
                 }
-                mUpdatableFontDir.removeCustomFontFamily(familyName);
-                updateSerializedFontMap();
-                mUserFontOverlays.applyFontForStartedUsers();
+            } catch (IOException e) {
+                Slog.e(TAG, "Failed to remove custom font family " + familyName, e);
+                return FontManager.RESULT_ERROR_FAILED_TO_WRITE_FONT_FILE;
             }
-        } catch (SystemFontException e) {
-            Slog.e(TAG, "Failed to remove custom font family", e);
-            return e.getErrorCode();
+            updateSerializedFontMap();
+            mUserFontOverlays.applyFontForStartedUsers();
         }
         return FontManager.RESULT_SUCCESS;
     }
@@ -265,95 +219,25 @@ public final class FontManagerService extends IFontManager.Stub {
 
     @android.annotation.EnforcePermission(android.Manifest.permission.INSTALL_CUSTOM_FONTS)
     @Override
-    public @NonNull String installCustomFontFamilyFromFile(@NonNull ParcelFileDescriptor fd) {
-        super.installCustomFontFamilyFromFile_enforcePermission();
-        final List<String> families =
-                installCustomFontFamiliesFromFiles(Collections.singletonList(fd));
-        if (families.isEmpty()) {
-            throw new ServiceSpecificException(
-                    FontManager.RESULT_ERROR_INVALID_FONT_FILE,
-                    "Failed to install font file");
-        }
-        // A single file resolves to exactly one family.
-        return families.get(0);
-    }
-
-    @android.annotation.EnforcePermission(android.Manifest.permission.INSTALL_CUSTOM_FONTS)
-    @Override
     public @NonNull List<String> installCustomFontFamilyFromFiles(
             @NonNull List<ParcelFileDescriptor> fds) {
         super.installCustomFontFamilyFromFiles_enforcePermission();
-        return installCustomFontFamiliesFromFiles(fds);
-    }
-
-    /**
-     * Installs one or more font files, clustering them into font families by typographic family
-     * name and augmenting any already-installed families that share a name.
-     *
-     * <p>Each file is written to {@code /data/fonts} individually. Files are then grouped by their
-     * embedded family name (e.g. all "Lato" variants together). Within a family, a variant is keyed
-     * by its {@link FontStyle} (weight + slant); a newly installed variant replaces any existing
-     * one with the same style, and otherwise extends the family. This makes installing variants
-     * one-at-a-time and all-at-once converge to the same result.
-     *
-     * <p>Installation is partial-success tolerant: a file that fails to install or parse is skipped
-     * and logged rather than aborting the whole batch.
-     *
-     * @return the names of the families that were created or augmented, in stable order.
-     */
-    private @NonNull List<String> installCustomFontFamiliesFromFiles(
-            @NonNull List<ParcelFileDescriptor> fds) {
-        try {
+        Preconditions.checkCollectionNotEmptyWithName(fds, "fds");
+        try (StagedFonts staged = mFontFileStaging.stage(fds)) {
             synchronized (mUpdatableFontDirLock) {
-                if (mUpdatableFontDir == null) {
-                    throw new ServiceSpecificException(
-                            FontManager.RESULT_ERROR_FONT_UPDATER_DISABLED,
-                            "Font updater disabled");
-                }
-
-                // Install each file and collect its parsed descriptor. Preserve insertion order so
-                // families and their variants appear deterministically.
-                final List<InstalledFont> installed = new ArrayList<>(fds.size());
-                for (ParcelFileDescriptor fd : fds) {
-                    try {
-                        installed.add(installAndParse(fd.getFileDescriptor()));
-                    } catch (SystemFontException e) {
-                        Slog.e(TAG, "Skipping font file that failed to install", e);
-                    }
-                }
-                if (installed.isEmpty()) {
-                    return Collections.emptyList();
-                }
-
-                // Cluster by family name, preserving first-seen order of families.
-                final Map<String, List<InstalledFont>> clusters = new LinkedHashMap<>();
-                for (InstalledFont font : installed) {
-                    clusters.computeIfAbsent(font.familyName, k -> new ArrayList<>()).add(font);
-                }
-
-                final List<FontUpdateRequest> requests = new ArrayList<>();
-                for (Map.Entry<String, List<InstalledFont>> entry : clusters.entrySet()) {
-                    requests.add(new FontUpdateRequest(
-                            buildMergedFamily(entry.getKey(), entry.getValue())));
-                }
-
-                try {
-                    mUpdatableFontDir.updateCustomFonts(requests);
-                } catch (SystemFontException e) {
-                    // The family registration failed as a unit; drop the orphaned font files so a
-                    // retry starts clean.
-                    for (InstalledFont font : installed) {
-                        mUpdatableFontDir.removeCustomFontFileByPsName(font.psName);
-                    }
-                    throw e;
+                final InstallResult result = mInstalledFonts.install(staged, getBaseFontConfig());
+                if (result.getFamilyNames().isEmpty()) {
+                    throw new ServiceSpecificException(toResultCode(result.getRefusals().get(0)),
+                            "Every font file was refused");
                 }
                 updateSerializedFontMap();
                 mUserFontOverlays.applyFontForStartedUsers();
-                return new ArrayList<>(clusters.keySet());
+                return result.getFamilyNames();
             }
-        } catch (SystemFontException e) {
-            Slog.e(TAG, "Failed to install custom font families from files", e);
-            throw new ServiceSpecificException(e.getErrorCode(), e.getMessage());
+        } catch (IOException e) {
+            Slog.e(TAG, "Failed to stage font files", e);
+            throw new ServiceSpecificException(
+                    FontManager.RESULT_ERROR_FAILED_TO_WRITE_FONT_FILE, e.getMessage());
         } finally {
             for (ParcelFileDescriptor fd : fds) {
                 try {
@@ -365,98 +249,28 @@ public final class FontManagerService extends IFontManager.Stub {
         }
     }
 
-    /** A font file that has been written to /data/fonts, with its parsed identity and style. */
-    private static final class InstalledFont {
-        final String psName;
-        final String familyName;
-        final FontStyle style;
-
-        InstalledFont(String psName, String familyName, FontStyle style) {
-            this.psName = psName;
-            this.familyName = familyName;
-            this.style = style;
-        }
-    }
-
-    /**
-     * Installs a single font file and parses the metadata needed to cluster it: PostScript name,
-     * typographic family name, and {@link FontStyle}. Static fonts are supported — the style is
-     * read from the OS/2 table; variable fonts report their default instance's weight/slant.
-     */
-    @GuardedBy("mUpdatableFontDirLock")
-    private InstalledFont installAndParse(FileDescriptor fd) throws SystemFontException {
-        final String psName = mUpdatableFontDir.installCustomFontFile(fd);
-        final File fontFile = mUpdatableFontDir.getPostScriptMap().get(psName);
-        if (fontFile == null) {
-            throw new SystemFontException(
-                    FontManager.RESULT_ERROR_FONT_NOT_FOUND,
-                    "Installed font file not found for: " + psName);
-        }
-        try (FileInputStream fis = new FileInputStream(fontFile);
-                FileChannel channel = fis.getChannel()) {
-            final ByteBuffer buffer =
-                    channel.map(FileChannel.MapMode.READ_ONLY, 0, channel.size());
-
-            String familyName = FontFileUtil.getFamilyName(buffer, 0);
-            if (familyName == null || familyName.isEmpty()) {
-                // Fall back to the PostScript name so the font still installs as its own family.
-                familyName = psName;
-            }
-
-            return new InstalledFont(psName, familyName, FontFileUtil.readFontStyle(buffer));
-        } catch (IOException e) {
-            mUpdatableFontDir.removeCustomFontFileByPsName(psName);
-            throw new SystemFontException(
-                    FontManager.RESULT_ERROR_INVALID_FONT_FILE,
-                    "Failed to parse font metadata", e);
-        }
-    }
-
-    /**
-     * Builds a {@link FontUpdateRequest.Family} for {@code familyName} combining the existing
-     * installed variants (if any) with {@code newFonts}. Variants are keyed by {@link FontStyle};
-     * a new variant replaces a same-styled existing one, otherwise it is added.
-     */
-    @GuardedBy("mUpdatableFontDirLock")
-    private FontUpdateRequest.Family buildMergedFamily(
-            String familyName, List<InstalledFont> newFonts) {
-        // Keyed by packed weight|slant so a re-installed style overwrites the previous file.
-        final Map<Integer, FontUpdateRequest.Font> byStyle = new LinkedHashMap<>();
-
-        final FontUpdateRequest.Family existing =
-                mUpdatableFontDir.getCustomFontFamily(familyName);
-        if (existing != null) {
-            for (FontUpdateRequest.Font font : existing.getFonts()) {
-                byStyle.put(styleKey(font.getFontStyle()), font);
-            }
-        }
-        for (InstalledFont font : newFonts) {
-            final FontUpdateRequest.Font f = new FontUpdateRequest.Font(
-                    font.psName, font.style, 0 /* index */, "" /* fontVariationSettings */);
-            byStyle.put(styleKey(font.style), f);
-        }
-        return new FontUpdateRequest.Family(
-                familyName, new ArrayList<>(byStyle.values()));
-    }
-
-    private static int styleKey(FontStyle style) {
-        return style.getWeight() | (style.getSlant() << 16);
+    private static @FontManager.ResultCode int toResultCode(@NonNull FontFileRefusal refusal) {
+        return switch (refusal) {
+            case COPY_FAILED, MOVE_FAILED -> FontManager.RESULT_ERROR_FAILED_TO_WRITE_FONT_FILE;
+            case NOT_A_FONT, NO_TYPEFACE -> FontManager.RESULT_ERROR_INVALID_FONT_FILE;
+            case FAMILY_NAME_MISSING, FAMILY_NAME_TAKEN ->
+                    FontManager.RESULT_ERROR_INVALID_FONT_NAME;
+        };
     }
 
     /** The custom font families, followed by the font families of the font packages. */
     @GuardedBy("mUpdatableFontDirLock")
     private @NonNull Set<String> getInstalledFontFamilyNames() {
-        final Set<String> names = new LinkedHashSet<>();
-        if (mUpdatableFontDir != null) {
-            names.addAll(mUpdatableFontDir.getCustomFontFamilyNames());
-        }
+        final Set<String> names = new LinkedHashSet<>(mInstalledFonts.getFamilyNames());
         names.addAll(mFontPackages.getFamilyNames());
         return names;
     }
 
+    /** Whether the font map has {@code familyName}, from a font package or installed. */
     private boolean isFontFamilyInstalled(@NonNull String familyName) {
         synchronized (mUpdatableFontDirLock) {
-            return getInstalledFontFamilyNames().contains(familyName);
+            return mFontPackages.contains(familyName)
+                    || (usesInstalledFonts() && mInstalledFonts.contains(familyName));
         }
     }
 
@@ -594,6 +408,7 @@ public final class FontManagerService extends IFontManager.Stub {
 
     private final boolean mIsSafeMode;
 
+    /** Also guards the installed fonts. */
     private final Object mUpdatableFontDirLock = new Object();
 
     private String mDebugCertFilePath = null;
@@ -601,6 +416,16 @@ public final class FontManagerService extends IFontManager.Stub {
     @GuardedBy("mUpdatableFontDirLock")
     @Nullable
     private UpdatableFontDir mUpdatableFontDir;
+
+    @GuardedBy("mUpdatableFontDirLock")
+    @NonNull
+    private final InstalledFontStore mInstalledFonts = new InstalledFontStore(
+            new File(INSTALLED_FONTS_DIR), OtfFontFileParser::readFontFile,
+            new OtfFontFileParser()::tryToCreateTypeface);
+
+    /** Reads the font files to install without the lock, so a slow sender blocks no one else. */
+    @NonNull
+    private final FontFileStaging mFontFileStaging = mInstalledFonts.getStaging();
 
     // mSerializedFontMapLock can be acquired while holding mUpdatableFontDirLock.
     // mUpdatableFontDirLock should not be newly acquired while holding mSerializedFontMapLock.
@@ -697,11 +522,12 @@ public final class FontManagerService extends IFontManager.Stub {
         final FontPackages fontPackages = FontPackages.load(mContext.getPackageManager());
         synchronized (mUpdatableFontDirLock) {
             mFontPackages = fontPackages;
+            mInstalledFonts.load();
             mUpdatableFontDir = createUpdatableFontDir();
             if (usesPreinstalledFontMap()) {
                 if (Flags.useOptimizedBoottimeFontLoading()) {
-                    // Without fs-verity and font packages, load preinstalled system font map and
-                    // use it for all apps.
+                    // Without fs-verity, font packages and installed fonts, load preinstalled
+                    // system font map and use it for all apps.
                     Typeface.loadPreinstalledSystemFontMap();
                 }
                 setSerializedFontMap(serializeSystemServerFontMap());
@@ -720,11 +546,17 @@ public final class FontManagerService extends IFontManager.Stub {
 
     /**
      * Whether the font map is the preinstalled system font map, as there are neither updatable
-     * fonts nor font packages.
+     * fonts, font packages nor installed fonts.
      */
     @GuardedBy("mUpdatableFontDirLock")
     private boolean usesPreinstalledFontMap() {
-        return mUpdatableFontDir == null && mFontPackages.isEmpty();
+        return mUpdatableFontDir == null && mFontPackages.isEmpty() && !usesInstalledFonts();
+    }
+
+    /** Whether installed fonts go into the font map, which they never do in safe mode. */
+    @GuardedBy("mUpdatableFontDirLock")
+    private boolean usesInstalledFonts() {
+        return !mIsSafeMode && !mInstalledFonts.isEmpty();
     }
 
     @android.annotation.EnforcePermission(android.Manifest.permission.INSTALL_CUSTOM_FONTS)
@@ -832,11 +664,18 @@ public final class FontManagerService extends IFontManager.Stub {
      */
     public @NonNull FontConfig getSystemFontConfig() {
         synchronized (mUpdatableFontDirLock) {
-            if (mUpdatableFontDir == null) {
-                return getSystemImageFontConfig();
-            }
-            return mFontPackages.addFamiliesTo(mUpdatableFontDir.getSystemFontConfig());
+            final FontConfig config = getBaseFontConfig();
+            return usesInstalledFonts() ? mInstalledFonts.addFamiliesTo(config) : config;
         }
+    }
+
+    /** The fonts of the font updater, or the preinstalled fonts, and those of the font packages. */
+    @GuardedBy("mUpdatableFontDirLock")
+    private @NonNull FontConfig getBaseFontConfig() {
+        final FontConfig config = mUpdatableFontDir == null
+                ? SystemFonts.getSystemPreinstalledFontConfig()
+                : mUpdatableFontDir.getSystemFontConfig();
+        return mFontPackages.addFamiliesTo(config);
     }
 
     /** The preinstalled fonts and the fonts of the font packages, all from the system image. */
