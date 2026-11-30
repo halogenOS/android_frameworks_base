@@ -6,8 +6,10 @@
 package com.android.server.graphics.fonts;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Resources;
 import android.text.FontConfig;
 import android.util.Slog;
 
@@ -16,7 +18,9 @@ import com.android.server.fontstores.FontConfigs;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +35,9 @@ import java.util.TreeMap;
  * directly under {@code assets/fonts/}. Its fonts form one font family named after the package,
  * found by every app in the system font map. The font map lists the font files copied by
  * {@link FontPackageCopies}.
+ *
+ * <p>A font package may name the font families of an earlier release that it replaces, through
+ * the manifest property {@link #PROPERTY_REPLACES_FAMILIES}.
  */
 final class FontPackages {
     private static final String TAG = "FontPackages";
@@ -41,18 +48,31 @@ final class FontPackages {
      */
     static final String PROPERTY_FONT_PACKAGE = "custom.font.FONT_PACKAGE";
 
+    /**
+     * The manifest property, on the application element, that names a string array resource of
+     * the font package: the names of the font families of an earlier release that the package
+     * replaces.
+     */
+    static final String PROPERTY_REPLACES_FAMILIES = "custom.font.REPLACES_FAMILIES";
+
     /** Locked by {@link #load}, so that two calls never write the same copy at once. */
     private static final Object sLoadLock = new Object();
 
-    static final FontPackages EMPTY = new FontPackages(Collections.emptyMap());
+    static final FontPackages EMPTY =
+            new FontPackages(Collections.emptyMap(), Collections.emptyMap());
 
     private record FontPackage(ApplicationInfo info, FontConfig.NamedFamilyList family) {}
 
     /** Sorted by font family name, which is the package name. */
     private final Map<String, FontPackage> mPackages;
 
-    private FontPackages(Map<String, FontPackage> packages) {
+    /** The font family of a font package by the name of the earlier font family it replaces. */
+    private final Map<String, String> mFamilyByReplacedFamily;
+
+    private FontPackages(Map<String, FontPackage> packages,
+            Map<String, String> familyByReplacedFamily) {
         mPackages = packages;
+        mFamilyByReplacedFamily = familyByReplacedFamily;
     }
 
     /**
@@ -89,7 +109,60 @@ final class FontPackages {
                 }
             }
             FontPackageCopies.deleteCopiesExcept(keptCopyDirs);
-            return new FontPackages(Collections.unmodifiableMap(packages));
+            return new FontPackages(Collections.unmodifiableMap(packages),
+                    Collections.unmodifiableMap(readReplacedFamilies(pm, packages)));
+        }
+    }
+
+    /**
+     * Maps each earlier font family that a font package of {@code packages} replaces to the font
+     * family of that package. When two packages replace the same family, the first by name keeps
+     * it.
+     */
+    private static Map<String, String> readReplacedFamilies(@NonNull PackageManager pm,
+            @NonNull Map<String, FontPackage> packages) {
+        final Map<String, PackageManager.Property> propertyByPackage = new HashMap<>();
+        for (PackageManager.Property property : pm.queryApplicationProperty(
+                PROPERTY_REPLACES_FAMILIES)) {
+            propertyByPackage.put(property.getPackageName(), property);
+        }
+        final Map<String, String> familyByReplacedFamily = new HashMap<>();
+        packages.forEach((family, fontPackage) -> {
+            final PackageManager.Property property =
+                    propertyByPackage.get(fontPackage.info().packageName);
+            if (property == null) {
+                return;
+            }
+            for (String replacedFamily : readStringArray(pm, fontPackage.info(), property)) {
+                final String earlierReplacement =
+                        familyByReplacedFamily.putIfAbsent(replacedFamily, family);
+                if (earlierReplacement != null) {
+                    Slog.e(TAG, "Font family " + replacedFamily + " is replaced by "
+                            + earlierReplacement + ", not also by " + family);
+                }
+            }
+        });
+        return familyByReplacedFamily;
+    }
+
+    /**
+     * The string array resource that {@code property} names, read from the package of
+     * {@code info}, or nothing when it names none.
+     */
+    private static List<String> readStringArray(@NonNull PackageManager pm,
+            @NonNull ApplicationInfo info, @NonNull PackageManager.Property property) {
+        if (!property.isResourceId()) {
+            Slog.e(TAG, "Ignoring " + property.getName() + " of " + info.packageName
+                    + ", as it names no string array resource");
+            return List.of();
+        }
+        try {
+            return Arrays.asList(pm.getResourcesForApplication(info)
+                    .getStringArray(property.getResourceId()));
+        } catch (PackageManager.NameNotFoundException | Resources.NotFoundException e) {
+            Slog.e(TAG, "Ignoring " + property.getName() + " of " + info.packageName
+                    + ", as its string array cannot be read", e);
+            return List.of();
         }
     }
 
@@ -108,6 +181,14 @@ final class FontPackages {
     /** Whether a font package has the font family {@code familyName}. */
     boolean contains(@NonNull String familyName) {
         return mPackages.containsKey(familyName);
+    }
+
+    /**
+     * The font family of the font package that replaces the font family {@code earlierFamilyName}
+     * of an earlier release, or null when no font package replaces it.
+     */
+    @Nullable String getReplacement(@NonNull String earlierFamilyName) {
+        return mFamilyByReplacedFamily.get(earlierFamilyName);
     }
 
     /** The font family names, which are the package names. */

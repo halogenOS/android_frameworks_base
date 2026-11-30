@@ -37,6 +37,17 @@ class StoredFontSelection(private val contentResolver: ContentResolver) {
         }
 
     /**
+     * Whether [userId] has a value under [SETTING], readable or not, or a font family under
+     * [SINGLE_FONT_SETTING], where [moveSingleFontSetting] treats an empty value as none.
+     */
+    fun hasStoredChoice(userId: Int): Boolean =
+        Binder.withCleanCallingIdentity<Boolean> {
+            Settings.Secure.getStringForUser(contentResolver, SETTING, userId) != null ||
+                !Settings.Secure.getStringForUser(contentResolver, SINGLE_FONT_SETTING, userId)
+                    .isNullOrEmpty()
+        }
+
+    /**
      * Moves the font that [userId] has under [SINGLE_FONT_SETTING] into [SETTING] as the font for
      * all text, replacing the selection there, and deletes the old setting. A value there only
      * appears through an upgrade or the restore of an old backup, both the user's latest act. An

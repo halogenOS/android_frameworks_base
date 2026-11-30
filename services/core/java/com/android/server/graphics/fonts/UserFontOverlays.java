@@ -21,6 +21,7 @@ import android.util.Slog;
 import android.util.TypedValue;
 
 import com.android.internal.util.Preconditions;
+import com.android.server.fontselection.EarlierReleaseFontChoices;
 import com.android.server.fontselection.FontUseCaseResources;
 import com.android.server.fontselection.StoredFontSelection;
 import com.android.server.om.OverlayManagerInternal;
@@ -29,8 +30,10 @@ import com.android.server.pm.UserManagerInternal;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import custom.graphics.fonts.FontSelection;
@@ -47,6 +50,11 @@ final class UserFontOverlays {
 
     private static final String CUSTOM_FONT_OVERLAY_PACKAGE = "android";
     private static final String CUSTOM_FONT_OVERLAY_NAME_PREFIX = "custom_font_family_u";
+    /**
+     * The overlays of the release before the font selection. That release named them
+     * {@link #CUSTOM_FONT_OVERLAY_NAME_PREFIX} first, which every rebuild here replaces.
+     */
+    private static final String EARLIER_RELEASE_OVERLAY_NAME_PREFIX = "font_family_u";
 
     @NonNull
     private final ContentResolver mContentResolver;
@@ -104,6 +112,22 @@ final class UserFontOverlays {
     /** Builds the overlay of a user that starts. */
     void applyFontForUser(int userId) {
         post(() -> moveSingleFontSettingAndApplyFont(userId));
+    }
+
+    /**
+     * Moves the font choices of the release before the font selection into it and removes the
+     * overlays of that release, then runs {@code deleteChoices} unless a choice failed to move. A
+     * moved choice rebuilds the overlay through the observer of the selection.
+     */
+    void moveEarlierReleaseChoices(@NonNull EarlierReleaseFontChoices choices,
+            @NonNull Predicate<String> isInstalled,
+            @NonNull Function<String, String> replacementOf, @NonNull Runnable deleteChoices) {
+        post(() -> {
+            if (choices.moveInto(mStoredFontSelection, mUserManager.getUserIds(), isInstalled,
+                    replacementOf, this::removeEarlierReleaseOverlay)) {
+                deleteChoices.run();
+            }
+        });
     }
 
     /** Builds the overlay of every started user, after the installed font families changed. */
@@ -179,6 +203,14 @@ final class UserFontOverlays {
         commit(new OverlayManagerTransaction.Builder()
                 .registerFabricatedOverlay(overlay)
                 .setEnabled(id, true, userId)
+                .build(), userId);
+    }
+
+    private void removeEarlierReleaseOverlay(int userId) {
+        Preconditions.checkState(mHandler.getLooper().isCurrentThread());
+        commit(new OverlayManagerTransaction.Builder()
+                .unregisterFabricatedOverlay(new OverlayIdentifier(CUSTOM_FONT_OVERLAY_PACKAGE,
+                        EARLIER_RELEASE_OVERLAY_NAME_PREFIX + userId))
                 .build(), userId);
     }
 

@@ -37,6 +37,7 @@ import android.system.ErrnoException;
 import android.text.FontConfig;
 import android.util.AndroidException;
 import android.util.ArrayMap;
+import android.util.AtomicFile;
 import android.util.IndentingPrintWriter;
 import android.util.Log;
 import android.util.Slog;
@@ -53,6 +54,7 @@ import com.android.server.SystemServerInitThreadPool;
 import com.android.server.om.OverlayManagerInternal;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.SystemService;
+import com.android.server.fontselection.EarlierReleaseFontChoices;
 import com.android.server.fontselection.FontSelectionService;
 import com.android.server.fontselection.FontUseCaseResources;
 import com.android.server.fontselection.StoredFontSelection;
@@ -63,9 +65,13 @@ import com.android.server.fontstores.InstalledFontStore;
 import com.android.server.fontstores.StagedFonts;
 import com.android.text.flags.Flags;
 
+import org.xmlpull.v1.XmlPullParserException;
+
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
@@ -104,6 +110,10 @@ public final class FontManagerService extends IFontManager.Stub {
 
     @NonNull
     private final StoredFontSelection mStoredFontSelection;
+
+    @NonNull
+    private volatile EarlierReleaseFontChoices mEarlierReleaseFontChoices =
+            EarlierReleaseFontChoices.EMPTY;
 
     @android.annotation.EnforcePermission(android.Manifest.permission.UPDATE_FONTS)
     @RequiresPermission(Manifest.permission.UPDATE_FONTS)
@@ -337,6 +347,7 @@ public final class FontManagerService extends IFontManager.Stub {
                 // Wait for FontManagerService to start since it will be needed after this point.
                 mServiceStarted.join();
                 mService.mUserFontOverlays.start();
+                mService.moveEarlierReleaseFontChoices();
             }
         }
 
@@ -513,6 +524,10 @@ public final class FontManagerService extends IFontManager.Stub {
         synchronized (mUpdatableFontDirLock) {
             mFontPackages = fontPackages;
             mInstalledFonts.load();
+            // Read before UpdatableFontDir.loadFontFileMap, which deletes the file when it finds a
+            // font directory it cannot load.
+            mEarlierReleaseFontChoices =
+                    EarlierReleaseFontChoices.read(new File(CONFIG_XML_FILE));
             mUpdatableFontDir = createUpdatableFontDir();
             if (usesPreinstalledFontMap()) {
                 if (Flags.useOptimizedBoottimeFontLoading()) {
@@ -534,6 +549,48 @@ public final class FontManagerService extends IFontManager.Stub {
                         + ", as its font package is missing: " + family);
             }
         });
+    }
+
+    /**
+     * Moves the font choices of the release before the font selection into it, and then deletes
+     * them from the font config file, so that they move once.
+     */
+    private void moveEarlierReleaseFontChoices() {
+        final EarlierReleaseFontChoices choices = mEarlierReleaseFontChoices;
+        if (choices.isEmpty()) {
+            return;
+        }
+        mUserFontOverlays.moveEarlierReleaseChoices(choices, this::isFontFamilyInstalled,
+                family -> mFontPackages.getReplacement(family),
+                this::deleteEarlierReleaseFontChoices);
+    }
+
+    /** Writes the font config file again in the format of this release, without the choices. */
+    private void deleteEarlierReleaseFontChoices() {
+        synchronized (mUpdatableFontDirLock) {
+            final AtomicFile configFile = new AtomicFile(new File(CONFIG_XML_FILE));
+            final PersistentSystemFontConfig.Config config =
+                    new PersistentSystemFontConfig.Config();
+            try (FileInputStream in = configFile.openRead()) {
+                PersistentSystemFontConfig.loadFromXml(in, config);
+            } catch (FileNotFoundException e) {
+                return;
+            } catch (IOException | XmlPullParserException e) {
+                Slog.e(TAG, "Keeping the font choices of the earlier release, as "
+                        + CONFIG_XML_FILE + " cannot be read", e);
+                return;
+            }
+            FileOutputStream out = null;
+            try {
+                out = configFile.startWrite();
+                PersistentSystemFontConfig.writeToXml(out, config);
+                configFile.finishWrite(out);
+            } catch (IOException e) {
+                configFile.failWrite(out);
+                Slog.e(TAG, "Keeping the font choices of the earlier release, as "
+                        + CONFIG_XML_FILE + " cannot be written", e);
+            }
+        }
     }
 
     /**
