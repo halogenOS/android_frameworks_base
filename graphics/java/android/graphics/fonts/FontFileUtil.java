@@ -222,6 +222,34 @@ public class FontFileUtil {
     }
 
     /**
+     * The x-height and cap height of a font in ems, each null when the font gives none.
+     */
+    public record OpticalMetrics(@Nullable Float xHeight, @Nullable Float capHeight) {}
+
+    /**
+     * Reads the optical metrics of a font at the variation axes: the OS/2 heights with the MVAR
+     * deltas of the axes, or the tops of the outlines of 'x' and 'H' where the font gives no
+     * height. Axes the font lacks are ignored.
+     *
+     * IllegalArgumentException will be thrown for invalid font data.
+     *
+     * @param buffer a buffer of OpenType font
+     * @param index a font index
+     * @param axes the variation axes at which the font is measured
+     * @return the optical metrics of the font
+     */
+    public static @NonNull OpticalMetrics getOpticalMetrics(@NonNull ByteBuffer buffer,
+            @IntRange(from = 0) int index, @NonNull FontVariationAxis[] axes) {
+        final int[] axisTags = new int[axes.length];
+        final float[] axisValues = new float[axes.length];
+        for (int i = 0; i < axes.length; i++) {
+            axisTags[i] = axes[i].getOpenTypeTagValue();
+            axisValues[i] = axes[i].getStyleValue();
+        }
+        return nGetOpticalMetrics(buffer, index, axisTags, axisValues);
+    }
+
+    /**
      * Analyze the file content and returns 1 if the font file is an OpenType collection file, 0 if
      * the font file is a OpenType font file, -1 otherwise.
      */
@@ -320,4 +348,8 @@ public class FontFileUtil {
     @FastNative
     private static native int nIsPostScriptType1Font(@NonNull ByteBuffer buffer,
             @IntRange(from = 0) int index);
+
+    @FastNative
+    private static native @NonNull OpticalMetrics nGetOpticalMetrics(@NonNull ByteBuffer buffer,
+            @IntRange(from = 0) int index, @NonNull int[] axisTags, @NonNull float[] axisValues);
 }

@@ -17,6 +17,7 @@
   <java-symbol type="string" name="config_defaultFontPackageLabels" />
   <java-symbol type="string" name="config_defaultFontPackageBody" />
   <java-symbol type="string" name="config_defaultFontPackageClock" />
+  <java-symbol type="string" name="config_fontSizeAdjustReferenceFamily" />
 
   <java-symbol type="string" name="font_use_case_display" />
   <java-symbol type="string" name="font_use_case_headlines" />

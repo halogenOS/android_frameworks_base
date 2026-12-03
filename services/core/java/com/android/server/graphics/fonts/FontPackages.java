@@ -14,6 +14,9 @@ import android.text.FontConfig;
 import android.util.Slog;
 
 import com.android.server.fontstores.FontConfigs;
+import com.android.server.fontstores.FontSizeAdjust;
+import com.android.server.fontstores.FontSizeReference;
+import com.android.server.fontstores.MeasuredFont;
 
 import java.io.File;
 import java.io.IOException;
@@ -61,7 +64,7 @@ final class FontPackages {
     static final FontPackages EMPTY =
             new FontPackages(Collections.emptyMap(), Collections.emptyMap());
 
-    private record FontPackage(ApplicationInfo info, FontConfig.NamedFamilyList family) {}
+    private record FontPackage(ApplicationInfo info, List<MeasuredFont> fonts) {}
 
     /** Sorted by font family name, which is the package name. */
     private final Map<String, FontPackage> mPackages;
@@ -96,9 +99,7 @@ final class FontPackages {
                             .applicationInfo;
                     final FontPackageCopies.Copy copy =
                             FontPackageCopies.copyFonts(packageName, info.sourceDir);
-                    final FontConfig.NamedFamilyList family = FontConfigs.namedFamilyListOf(
-                            packageName, readFonts(copy.fontFiles()));
-                    packages.put(family.getName(), new FontPackage(info, family));
+                    packages.put(packageName, new FontPackage(info, readFonts(copy.fontFiles())));
                     keptCopyDirs.add(copy.dir());
                 } catch (PackageManager.NameNotFoundException e) {
                     Slog.w(TAG, "Ignoring font package missing from the system image: "
@@ -166,10 +167,10 @@ final class FontPackages {
         }
     }
 
-    private static List<FontConfig.Font> readFonts(List<File> fontFiles) throws IOException {
-        final List<FontConfig.Font> fonts = new ArrayList<>();
+    private static List<MeasuredFont> readFonts(List<File> fontFiles) throws IOException {
+        final List<MeasuredFont> fonts = new ArrayList<>();
         for (File fontFile : fontFiles) {
-            fonts.add(OtfFontFileParser.readFontFile(fontFile).getFont());
+            fonts.add(OtfFontFileParser.readFontFile(fontFile).getMeasuredFont());
         }
         return fonts;
     }
@@ -208,11 +209,16 @@ final class FontPackages {
     }
 
     /**
-     * Returns {@code config} with one font family added for each font package. A font package
-     * replaces the font family of {@code config} that has the same name.
+     * Returns {@code config} with one font family added for each font package, scaled to the
+     * reference font of {@code sizeReference} in {@code config}. A font package replaces the font
+     * family of {@code config} that has the same name.
      */
-    @NonNull FontConfig addFamiliesTo(@NonNull FontConfig config) {
-        return FontConfigs.withNamedFamilies(config,
-                mPackages.values().stream().map(FontPackage::family).toList());
+    @NonNull FontConfig addFamiliesTo(@NonNull FontConfig config,
+            @NonNull FontSizeReference sizeReference) {
+        final FontSizeAdjust sizeAdjust = sizeReference.adjustFor(config);
+        return FontConfigs.withNamedFamilies(config, mPackages.entrySet().stream()
+                .map(entry -> FontConfigs.namedFamilyListOf(entry.getKey(),
+                        sizeAdjust.applyTo(entry.getValue().fonts())))
+                .toList());
     }
 }

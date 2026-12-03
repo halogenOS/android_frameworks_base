@@ -31,8 +31,8 @@ namespace android {
 class ANDROID_API MinikinFontSkia : public minikin::MinikinFont {
 public:
     MinikinFontSkia(sk_sp<SkTypeface> typeface, int sourceId, const void* fontData, size_t fontSize,
-                    std::string_view filePath, int ttcIndex,
-                    const minikin::VariationSettings& axes);
+                    std::string_view filePath, int ttcIndex, const minikin::VariationSettings& axes,
+                    float sizeScale = 1.0f);
 
     float GetHorizontalAdvance(uint32_t glyph_id, const minikin::MinikinPaint& paint,
                                const minikin::FontFakery& fakery) const override;
@@ -63,11 +63,12 @@ public:
     std::shared_ptr<minikin::MinikinFont> createFontWithVariation(
             const minikin::VariationSettings&) const;
     int GetSourceId() const override { return mSourceId; }
+    float GetSizeScale() const override { return mSizeScale; }
 
     static uint32_t packFontFlags(const SkFont&);
     static void unpackFontFlags(SkFont*, uint32_t fontFlags);
 
-    // set typeface and fake bold/italic parameters
+    // set typeface, size scale and fake bold/italic parameters
     static void populateSkFont(SkFont*, const minikin::MinikinFont* font,
                                minikin::FontFakery fakery);
 
@@ -82,6 +83,7 @@ private:
     int mTtcIndex;
     minikin::VariationSettings mAxes;
     std::string mFilePath;
+    float mSizeScale;
 };
 
 }  // namespace android

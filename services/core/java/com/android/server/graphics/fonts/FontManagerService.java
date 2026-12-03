@@ -61,6 +61,7 @@ import com.android.server.fontselection.StoredFontSelection;
 import com.android.server.fontstores.FontFileRefusal;
 import com.android.server.fontstores.FontFileStaging;
 import com.android.server.fontstores.InstallResult;
+import com.android.server.fontstores.FontSizeReference;
 import com.android.server.fontstores.InstalledFontStore;
 import com.android.server.fontstores.StagedFonts;
 import com.android.text.flags.Flags;
@@ -429,6 +430,10 @@ public final class FontManagerService extends IFontManager.Stub {
     @Nullable
     private SharedMemory mSerializedFontMap = null;
 
+    /** The font to whose x-height the fonts of font packages and installed fonts are scaled. */
+    @NonNull
+    private final FontSizeReference mFontSizeReference;
+
     @NonNull
     private final UserFontOverlays mUserFontOverlays;
 
@@ -446,6 +451,9 @@ public final class FontManagerService extends IFontManager.Stub {
         mConfiguredDefaultFamilies =
                 FontUseCaseResources.readConfiguredDefaultFamilies(context.getResources());
         mStoredFontSelection = new StoredFontSelection(context.getContentResolver());
+        mFontSizeReference = new FontSizeReference(context.getResources().getString(
+                R.string.config_fontSizeAdjustReferenceFamily),
+                OtfFontFileParser::readOpticalMetrics);
         mUserFontOverlays = new UserFontOverlays(context.getContentResolver(),
                 context.getResources(), mStoredFontSelection, BackgroundThread.getHandler(),
                 LocalServices.getService(OverlayManagerInternal.class),
@@ -714,7 +722,8 @@ public final class FontManagerService extends IFontManager.Stub {
     public @NonNull FontConfig getSystemFontConfig() {
         synchronized (mUpdatableFontDirLock) {
             final FontConfig config = getBaseFontConfig();
-            return usesInstalledFonts() ? mInstalledFonts.addFamiliesTo(config) : config;
+            return usesInstalledFonts()
+                    ? mInstalledFonts.addFamiliesTo(config, mFontSizeReference) : config;
         }
     }
 
@@ -724,12 +733,13 @@ public final class FontManagerService extends IFontManager.Stub {
         final FontConfig config = mUpdatableFontDir == null
                 ? SystemFonts.getSystemPreinstalledFontConfig()
                 : mUpdatableFontDir.getSystemFontConfig();
-        return mFontPackages.addFamiliesTo(config);
+        return mFontPackages.addFamiliesTo(config, mFontSizeReference);
     }
 
     /** The preinstalled fonts and the fonts of the font packages, all from the system image. */
     private @NonNull FontConfig getSystemImageFontConfig() {
-        return mFontPackages.addFamiliesTo(SystemFonts.getSystemPreinstalledFontConfig());
+        return mFontPackages.addFamiliesTo(SystemFonts.getSystemPreinstalledFontConfig(),
+                mFontSizeReference);
     }
 
     /**

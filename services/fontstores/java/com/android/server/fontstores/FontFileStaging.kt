@@ -59,7 +59,7 @@ internal constructor(
         } catch (t: Throwable) {
             throw FontFileRefusalException(FontFileRefusal.NO_TYPEFACE, t.message, t)
         }
-        return StagedFont(file, familyName, contents.font.style)
+        return StagedFont(file, familyName, contents.measuredFont.font.style)
     }
 }
 

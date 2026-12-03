@@ -36,14 +36,15 @@ namespace android {
 
 MinikinFontSkia::MinikinFontSkia(sk_sp<SkTypeface> typeface, int sourceId, const void* fontData,
                                  size_t fontSize, std::string_view filePath, int ttcIndex,
-                                 const minikin::VariationSettings& axes)
+                                 const minikin::VariationSettings& axes, float sizeScale)
         : mTypeface(std::move(typeface))
         , mSourceId(sourceId)
         , mFontData(fontData)
         , mFontSize(fontSize)
         , mTtcIndex(ttcIndex)
         , mAxes(axes)
-        , mFilePath(filePath) {}
+        , mFilePath(filePath)
+        , mSizeScale(sizeScale) {}
 
 static void MinikinFontSkia_SetSkiaFont(const minikin::MinikinFont* font, SkFont* skFont,
                                         const minikin::MinikinPaint& paint,
@@ -141,7 +142,7 @@ std::shared_ptr<minikin::MinikinFont> MinikinFontSkia::createFontWithVariation(
     sk_sp<SkTypeface> face = mTypeface->makeClone(args);
 
     return std::make_shared<MinikinFontSkia>(std::move(face), mSourceId, mFontData, mFontSize,
-                                             mFilePath, mTtcIndex, variations);
+                                             mFilePath, mTtcIndex, variations, mSizeScale);
 }
 
 // hinting<<16 | edging<<8 | bools:5bits
@@ -171,6 +172,7 @@ void MinikinFontSkia::unpackFontFlags(SkFont* font, uint32_t flags) {
 void MinikinFontSkia::populateSkFont(SkFont* skFont, const MinikinFont* font,
                                      minikin::FontFakery fakery) {
     skFont->setTypeface(reinterpret_cast<const MinikinFontSkia*>(font)->RefSkTypeface());
+    skFont->setSize(skFont->getSize() * font->GetSizeScale());
     skFont->setEmbolden(skFont->isEmbolden() || fakery.isFakeBold());
     if (fakery.isFakeItalic()) {
         skFont->setSkewX(skFont->getSkewX() - 0.25f);

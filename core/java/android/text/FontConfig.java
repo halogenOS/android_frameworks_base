@@ -242,6 +242,7 @@ public final class FontConfig implements Parcelable {
         private final @NonNull String mFontVariationSettings;
         private final @Nullable String mFontFamilyName;
         private final @VarTypeAxes int mVarTypeAxes;
+        private final float mSizeScale;
 
         /** @hide */
         @Retention(SOURCE)
@@ -268,6 +269,14 @@ public final class FontConfig implements Parcelable {
                 @NonNull FontStyle style, @IntRange(from = 0) int index,
                 @NonNull String fontVariationSettings, @Nullable String fontFamilyName,
                 @VarTypeAxes int varTypeAxes) {
+            this(file, originalFile, postScriptName, style, index, fontVariationSettings,
+                    fontFamilyName, varTypeAxes, 1.0f);
+        }
+
+        private Font(@NonNull File file, @Nullable File originalFile,
+                @NonNull String postScriptName, @NonNull FontStyle style,
+                @IntRange(from = 0) int index, @NonNull String fontVariationSettings,
+                @Nullable String fontFamilyName, @VarTypeAxes int varTypeAxes, float sizeScale) {
             mFile = file;
             mOriginalFile = originalFile;
             mPostScriptName = postScriptName;
@@ -276,6 +285,17 @@ public final class FontConfig implements Parcelable {
             mFontVariationSettings = fontVariationSettings;
             mFontFamilyName = fontFamilyName;
             mVarTypeAxes = varTypeAxes;
+            mSizeScale = android.graphics.fonts.Font.requireValidSizeScale(sizeScale);
+        }
+
+        /**
+         * Returns this font with {@code sizeScale} as the factor by which it scales the text size.
+         *
+         * @hide
+         */
+        public @NonNull Font withSizeScale(float sizeScale) {
+            return new Font(mFile, mOriginalFile, mPostScriptName, mStyle, mIndex,
+                    mFontVariationSettings, mFontFamilyName, mVarTypeAxes, sizeScale);
         }
 
         @Override
@@ -294,6 +314,7 @@ public final class FontConfig implements Parcelable {
             dest.writeString8(mFontVariationSettings);
             dest.writeString8(mFontFamilyName);
             dest.writeInt(mVarTypeAxes);
+            dest.writeFloat(mSizeScale);
         }
 
         public static final @NonNull Creator<Font> CREATOR = new Creator<Font>() {
@@ -310,9 +331,10 @@ public final class FontConfig implements Parcelable {
                 String varSettings = source.readString8();
                 String fallback = source.readString8();
                 int varTypeAxes = source.readInt();
+                float sizeScale = source.readFloat();
 
                 return new Font(path, originalPath, postScriptName, new FontStyle(weight, slant),
-                        index, varSettings, fallback, varTypeAxes);
+                        index, varSettings, fallback, varTypeAxes, sizeScale);
             }
 
             @Override
@@ -397,6 +419,16 @@ public final class FontConfig implements Parcelable {
         }
 
         /**
+         * Returns the factor by which this font scales the text size of every paint it draws
+         * with.
+         *
+         * @hide
+         */
+        public float getSizeScale() {
+            return mSizeScale;
+        }
+
+        /**
          * Returns the list of axes associated to this font.
          * @deprecated Use getFontVariationSettings
          * @hide
@@ -440,13 +472,14 @@ public final class FontConfig implements Parcelable {
                     && Objects.equals(mStyle, font.mStyle)
                     && Objects.equals(mFontVariationSettings, font.mFontVariationSettings)
                     && Objects.equals(mFontFamilyName, font.mFontFamilyName)
-                    && mVarTypeAxes == font.mVarTypeAxes;
+                    && mVarTypeAxes == font.mVarTypeAxes
+                    && Float.compare(mSizeScale, font.mSizeScale) == 0;
         }
 
         @Override
         public int hashCode() {
             return Objects.hash(mFile, mOriginalFile, mStyle, mIndex, mFontVariationSettings,
-                    mFontFamilyName, mVarTypeAxes);
+                    mFontFamilyName, mVarTypeAxes, mSizeScale);
         }
 
         @Override
@@ -459,6 +492,7 @@ public final class FontConfig implements Parcelable {
                     + ", mFontVariationSettings='" + mFontVariationSettings + '\''
                     + ", mFontFamilyName='" + mFontFamilyName + '\''
                     + ", mVarTypeAxes='" + mVarTypeAxes + '\''
+                    + ", mSizeScale=" + mSizeScale
                     + '}';
         }
     }

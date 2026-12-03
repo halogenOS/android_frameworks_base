@@ -41,6 +41,12 @@
     <string name="config_defaultFontPackageBody" translatable="false"></string>
     <string name="config_defaultFontPackageClock" translatable="false"></string>
 
+    <!-- Name of the system font family whose regular font sets the optical size of the fonts of
+         font packages and installed fonts: FontManagerService scales each of their families so
+         that its x-height matches the x-height of this font. If the family is missing, the fonts
+         keep their sizes. -->
+    <string name="config_fontSizeAdjustReferenceFamily" translatable="false">roboto-flex</string>
+
     <!-- Font family aliases for per-user custom font theming.
          Each entry maps a hardcoded font family name to itself by default.
          Per-user Runtime Resource Overlays can override these to redirect

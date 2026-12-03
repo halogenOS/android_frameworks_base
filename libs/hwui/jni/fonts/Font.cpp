@@ -25,6 +25,7 @@
 #include "SkStream.h"
 #include "SkTypeface.h"
 #include "GraphicsJNI.h"
+#include <nativehelper/ScopedPrimitiveArray.h>
 #include <nativehelper/ScopedUtfChars.h>
 #include "Utils.h"
 #include "FontUtils.h"
@@ -40,6 +41,8 @@
 #include <utils/TypefaceUtils.h>
 
 #include <memory>
+#include <optional>
+#include <vector>
 
 namespace android {
 
@@ -83,7 +86,7 @@ static void Font_Builder_addAxis(CRITICAL_JNI_PARAMS_COMMA jlong builderPtr, jin
 // Regular JNI
 static jlong Font_Builder_build(JNIEnv* env, jobject clazz, jlong builderPtr, jobject buffer,
                                 jstring filePath, jstring langTags, jint weight, jboolean italic,
-                                jint ttcIndex) {
+                                jint ttcIndex, jfloat sizeScale) {
     NPE_CHECK_RETURN_ZERO(env, buffer);
     std::unique_ptr<NativeFontBuilder> builder(toBuilder(builderPtr));
     const void* fontPtr = env->GetDirectBufferAddress(buffer);
@@ -104,7 +107,7 @@ static jlong Font_Builder_build(JNIEnv* env, jobject clazz, jlong builderPtr, jo
             release_global_ref, reinterpret_cast<void*>(fontRef)));
     std::shared_ptr<minikin::MinikinFont> minikinFont = fonts::createMinikinFontSkia(
         std::move(data), std::string_view(fontPath.c_str(), fontPath.size()),
-        fontPtr, fontSize, ttcIndex, builder->axes);
+        fontPtr, fontSize, ttcIndex, builder->axes, sizeScale);
     if (minikinFont == nullptr) {
         jniThrowExceptionFmt(env, "java/lang/IllegalArgumentException",
                              "Failed to create internal object. maybe invalid font data. filePath %s",
@@ -123,7 +126,7 @@ static jlong Font_Builder_build(JNIEnv* env, jobject clazz, jlong builderPtr, jo
 
 // Fast Native
 static jlong Font_Builder_clone(JNIEnv* env, jobject clazz, jlong fontPtr, jlong builderPtr,
-                                jint weight, jboolean italic, jint ttcIndex) {
+                                jint weight, jboolean italic, jint ttcIndex, jfloat sizeScale) {
     FontWrapper* font = reinterpret_cast<FontWrapper*>(fontPtr);
     MinikinFontSkia* minikinSkia = static_cast<MinikinFontSkia*>(font->font->baseTypeface().get());
     std::unique_ptr<NativeFontBuilder> builder(toBuilder(builderPtr));
@@ -142,7 +145,7 @@ static jlong Font_Builder_clone(JNIEnv* env, jobject clazz, jlong fontPtr, jlong
     std::shared_ptr<minikin::MinikinFont> newMinikinFont = std::make_shared<MinikinFontSkia>(
             std::move(newTypeface), minikinSkia->GetSourceId(), minikinSkia->GetFontData(),
             minikinSkia->GetFontSize(), minikinSkia->getFilePath(), minikinSkia->GetFontIndex(),
-            minikin::VariationSettings(builder->axes, false));
+            minikin::VariationSettings(builder->axes, false), sizeScale);
     std::shared_ptr<minikin::Font> newFont = minikin::Font::Builder(newMinikinFont)
               .setWeight(weight)
               .setSlant(static_cast<minikin::FontStyle::Slant>(italic))
@@ -160,15 +163,16 @@ static jfloat Font_getGlyphBounds(JNIEnv* env, jobject, jlong fontHandle, jint g
     MinikinFontSkia* minikinSkia = static_cast<MinikinFontSkia*>(font->font->baseTypeface().get());
     Paint* paint = reinterpret_cast<Paint*>(paintHandle);
 
-    SkFont* skFont = &paint->getSkFont();
+    SkFont skFont = paint->getSkFont();
     // We don't use populateSkFont since it is designed to be used for layout result with addressing
     // auto fake-bolding.
-    skFont->setTypeface(minikinSkia->RefSkTypeface());
+    skFont.setTypeface(minikinSkia->RefSkTypeface());
+    skFont.setSize(skFont.getSize() * minikinSkia->GetSizeScale());
 
     uint16_t glyph16 = glyphId;
     SkRect skBounds;
     SkScalar skWidth;
-    skFont->getWidthsBounds({&glyph16, 1}, {&skWidth, 1}, {&skBounds, 1}, nullptr);
+    skFont.getWidthsBounds({&glyph16, 1}, {&skWidth, 1}, {&skBounds, 1}, nullptr);
     GraphicsJNI::rect_to_jrectf(skBounds, env, rect);
     return SkScalarToFloat(skWidth);
 }
@@ -180,13 +184,14 @@ static jfloat Font_getFontMetrics(JNIEnv* env, jobject, jlong fontHandle, jlong 
     MinikinFontSkia* minikinSkia = static_cast<MinikinFontSkia*>(font->font->baseTypeface().get());
     Paint* paint = reinterpret_cast<Paint*>(paintHandle);
 
-    SkFont* skFont = &paint->getSkFont();
+    SkFont skFont = paint->getSkFont();
     // We don't use populateSkFont since it is designed to be used for layout result with addressing
     // auto fake-bolding.
-    skFont->setTypeface(minikinSkia->RefSkTypeface());
+    skFont.setTypeface(minikinSkia->RefSkTypeface());
+    skFont.setSize(skFont.getSize() * minikinSkia->GetSizeScale());
 
     SkFontMetrics metrics;
-    SkScalar spacing = skFont->getMetrics(&metrics);
+    SkScalar spacing = skFont.getMetrics(&metrics);
     GraphicsJNI::set_metrics(env, metricsObj, metrics);
     return spacing;
 }
@@ -315,6 +320,20 @@ static jint Font_getSourceId(CRITICAL_JNI_PARAMS_COMMA jlong fontPtr) {
     return font->font->baseTypeface()->GetSourceId();
 }
 
+// Critical Native
+static jfloat Font_getSizeScale(CRITICAL_JNI_PARAMS_COMMA jlong fontPtr) {
+    FontWrapper* font = reinterpret_cast<FontWrapper*>(fontPtr);
+    minikin::BufferReader reader = font->font->typefaceMetadataReader();
+    if (reader.current() != nullptr) {
+        reader.skipString();                         // fontPath
+        reader.skip<int>();                          // fontIndex
+        reader.skipArray<minikin::FontVariation>();  // axes
+        return reader.read<float>();
+    } else {
+        return font->font->baseTypeface()->GetSizeScale();
+    }
+}
+
 static jlongArray Font_getAvailableFontSet(JNIEnv* env, jobject) {
     std::vector<jlong> refArray;
     minikin::SystemFonts::getFontSet(
@@ -417,14 +436,64 @@ static jint FontFileUtil_isPostScriptType1Font(JNIEnv* env, jobject, jobject buf
     return isType1.value();
 }
 
+static struct {
+    jclass clazz;
+    jmethodID valueOf;
+} gFloatClassInfo;
+
+static struct {
+    jclass clazz;
+    jmethodID constructor;
+} gOpticalMetricsClassInfo;
+
+// Returns the height as a java.lang.Float, or null when the font gives none.
+static jobject boxHeight(JNIEnv* env, const std::optional<float>& height) {
+    if (!height.has_value()) return nullptr;
+    return env->CallStaticObjectMethod(gFloatClassInfo.clazz, gFloatClassInfo.valueOf,
+                                       static_cast<jfloat>(*height));
+}
+
+static jobject FontFileUtil_getOpticalMetrics(JNIEnv* env, jobject, jobject buffer, jint index,
+                                              jintArray axisTags, jfloatArray axisValues) {
+    NPE_CHECK_RETURN_ZERO(env, buffer);
+    const void* fontPtr = env->GetDirectBufferAddress(buffer);
+    if (fontPtr == nullptr) {
+        jniThrowException(env, "java/lang/IllegalArgumentException", "Not a direct buffer");
+        return nullptr;
+    }
+    jlong fontSize = env->GetDirectBufferCapacity(buffer);
+    if (fontSize <= 0) {
+        jniThrowException(env, "java/lang/IllegalArgumentException",
+                          "buffer size must not be zero or negative");
+        return nullptr;
+    }
+    ScopedIntArrayRO tags(env, axisTags);
+    ScopedFloatArrayRO values(env, axisValues);
+    if (tags.size() != values.size()) {
+        jniThrowException(env, "java/lang/IllegalArgumentException",
+                          "axis tags and values must have the same length");
+        return nullptr;
+    }
+    std::vector<minikin::FontVariation> axes;
+    axes.reserve(tags.size());
+    for (size_t i = 0; i < tags.size(); i++) {
+        axes.emplace_back(static_cast<minikin::AxisTag>(tags[i]), values[i]);
+    }
+    minikin::FontFileParser parser(fontPtr, fontSize, index);
+    minikin::OpticalMetrics metrics =
+            parser.getOpticalMetrics(minikin::VariationSettings(axes, false));
+    return env->NewObject(gOpticalMetricsClassInfo.clazz, gOpticalMetricsClassInfo.constructor,
+                          boxHeight(env, metrics.xHeight), boxHeight(env, metrics.capHeight));
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 
 static const JNINativeMethod gFontBuilderMethods[] = {
         {"nInitBuilder", "()J", (void*)Font_Builder_initBuilder},
         {"nAddAxis", "(JIF)V", (void*)Font_Builder_addAxis},
-        {"nBuild", "(JLjava/nio/ByteBuffer;Ljava/lang/String;Ljava/lang/String;IZI)J",
+        {"nBuild", "(JLjava/nio/ByteBuffer;Ljava/lang/String;Ljava/lang/String;IZIF)J",
          (void*)Font_Builder_build},
-        {"nClone", "(JJIZI)J", (void*)Font_Builder_clone},
+        {"nClone", "(JJIZIF)J", (void*)Font_Builder_clone},
 };
 
 static const JNINativeMethod gFontMethods[] = {
@@ -443,6 +512,7 @@ static const JNINativeMethod gFontMethods[] = {
         {"nGetAxisCount", "(J)I", (void*)Font_getAxisCount},
         {"nGetAxisInfo", "(JI)J", (void*)Font_getAxisInfo},
         {"nGetSourceId", "(J)I", (void*)Font_getSourceId},
+        {"nGetSizeScale", "(J)F", (void*)Font_getSizeScale},
 
         // System font accessors
         {"nGetAvailableFontSet", "()[J", (void*)Font_getAvailableFontSet},
@@ -456,9 +526,22 @@ static const JNINativeMethod gFontFileUtilMethods[] = {
         (void*) FontFileUtil_getFontFamilyName },
     { "nIsPostScriptType1Font", "(Ljava/nio/ByteBuffer;I)I",
         (void*) FontFileUtil_isPostScriptType1Font },
+    { "nGetOpticalMetrics",
+        "(Ljava/nio/ByteBuffer;I[I[F)Landroid/graphics/fonts/FontFileUtil$OpticalMetrics;",
+        (void*) FontFileUtil_getOpticalMetrics },
 };
 
 int register_android_graphics_fonts_Font(JNIEnv* env) {
+    jclass floatClass = FindClassOrDie(env, "java/lang/Float");
+    gFloatClassInfo.clazz = MakeGlobalRefOrDie(env, floatClass);
+    gFloatClassInfo.valueOf =
+            GetStaticMethodIDOrDie(env, floatClass, "valueOf", "(F)Ljava/lang/Float;");
+    jclass opticalMetricsClass =
+            FindClassOrDie(env, "android/graphics/fonts/FontFileUtil$OpticalMetrics");
+    gOpticalMetricsClassInfo.clazz = MakeGlobalRefOrDie(env, opticalMetricsClass);
+    gOpticalMetricsClassInfo.constructor = GetMethodIDOrDie(
+            env, opticalMetricsClass, "<init>", "(Ljava/lang/Float;Ljava/lang/Float;)V");
+
     return RegisterMethodsOrDie(env, "android/graphics/fonts/Font$Builder", gFontBuilderMethods,
             NELEM(gFontBuilderMethods)) +
             RegisterMethodsOrDie(env, "android/graphics/fonts/Font", gFontMethods,
@@ -471,7 +554,7 @@ namespace fonts {
 
 std::shared_ptr<minikin::MinikinFont> createMinikinFontSkia(
         sk_sp<SkData>&& data, std::string_view fontPath, const void *fontPtr, size_t fontSize,
-        int ttcIndex, const std::vector<minikin::FontVariation>& axes) {
+        int ttcIndex, const std::vector<minikin::FontVariation>& axes, float sizeScale) {
     FatVector<SkFontArguments::VariationPosition::Coordinate, 2> skVariation;
     for (const auto& axis : axes) {
         skVariation.push_back({axis.axisTag, axis.value});
@@ -488,7 +571,7 @@ std::shared_ptr<minikin::MinikinFont> createMinikinFontSkia(
         return nullptr;
     }
     return std::make_shared<MinikinFontSkia>(std::move(face), getNewSourceId(), fontPtr, fontSize,
-                                             fontPath, ttcIndex, axes);
+                                             fontPath, ttcIndex, axes, sizeScale);
 }
 
 int getNewSourceId() {

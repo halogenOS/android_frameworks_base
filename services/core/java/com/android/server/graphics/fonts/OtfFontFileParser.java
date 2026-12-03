@@ -30,6 +30,8 @@ import android.text.TextPaint;
 import android.text.TextUtils;
 
 import com.android.server.fontstores.FontFileContents;
+import com.android.server.fontstores.FontSizeAdjust;
+import com.android.server.fontstores.MeasuredFont;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -120,7 +122,10 @@ import java.util.Set;
         }
     }
 
-    /** Reads the family name and the font map entry of the font file at {@code file}. */
+    /**
+     * Reads the family name, the font map entry and the optical metrics of the font file at
+     * {@code file}.
+     */
     static FontFileContents readFontFile(File file) throws IOException {
         final ByteBuffer buffer = mmap(file);
         try {
@@ -128,17 +133,41 @@ import java.util.Set;
             if (postScriptName == null) {
                 throw new IOException("PostScript name missing from font: " + file);
             }
+            final FontConfig.Font font = new FontConfig.Font(file, null /* originalFile */,
+                    postScriptName, FontFileUtil.readFontStyle(buffer), 0 /* index */,
+                    "" /* fontVariationSettings */, null /* fontFamilyName */,
+                    readVarTypeAxes(buffer));
             return new FontFileContents(FontFileUtil.getFamilyName(buffer, 0),
-                    new FontConfig.Font(file, null /* originalFile */, postScriptName,
-                            FontFileUtil.readFontStyle(buffer), 0 /* index */,
-                            "" /* fontVariationSettings */, null /* fontFamilyName */,
-                            readVarTypeAxes(buffer)));
+                    new MeasuredFont(font, readOpticalMetrics(buffer, font)));
         } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
             // FontFileUtil reports malformed font data through these.
             throw new IOException("Malformed font: " + file, e);
         } finally {
             unmap(buffer);
         }
+    }
+
+    /**
+     * Reads the optical metrics of {@code font} from its file, at
+     * {@link FontSizeAdjust#regularInstanceAxes}.
+     */
+    static FontFileUtil.OpticalMetrics readOpticalMetrics(FontConfig.Font font)
+            throws IOException {
+        final ByteBuffer buffer = mmap(font.getFile());
+        try {
+            return readOpticalMetrics(buffer, font);
+        } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+            // FontFileUtil reports malformed font data through these.
+            throw new IOException("Malformed font: " + font.getFile(), e);
+        } finally {
+            unmap(buffer);
+        }
+    }
+
+    private static FontFileUtil.OpticalMetrics readOpticalMetrics(ByteBuffer buffer,
+            FontConfig.Font font) {
+        return FontFileUtil.getOpticalMetrics(buffer, font.getTtcIndex(),
+                FontSizeAdjust.regularInstanceAxes(font));
     }
 
     /**
