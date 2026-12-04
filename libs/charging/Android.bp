@@ -11,3 +11,17 @@ java_library {
     libs: ["custom.health.charging"],
     sdk_version: "system_current",
 }
+
+android_test {
+    name: "ConnectedChargerLibTests",
+    srcs: ["tests/src/**/*.kt"],
+    manifest: "tests/AndroidManifest.xml",
+    sdk_version: "system_current",
+    static_libs: [
+        "ConnectedChargerLib",
+        "custom.health.charging",
+        "androidx.test.runner",
+        "junit",
+        "truth",
+    ],
+}

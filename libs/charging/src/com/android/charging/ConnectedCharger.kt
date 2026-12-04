@@ -13,6 +13,9 @@ import custom.health.charging.ChargeLimitState
 val ChargeLimitState?.pausesCharger: Boolean
     get() = this != null && mode == ChargeLimitMode.DRAIN && chargerPresent
 
+private val ChargeLimitState?.resumesCharger: Boolean
+    get() = this != null && mode != ChargeLimitMode.DRAIN
+
 fun chargerCountsAsConnected(powered: Boolean, chargerPaused: Boolean): Boolean =
     powered || chargerPaused
 
@@ -36,6 +39,10 @@ enum class ChargerKind {
 
 /**
  * A paused charger counts as wireless when the charger that last powered the device was wireless.
+ *
+ * The charge limit reports that it resumed a paused charger before the battery state shows that
+ * charger again, so the resumed charger counts as connected until the next battery state.
+ *
  * Callers synchronize access with their own lock.
  */
 class ConnectedCharger {
@@ -43,14 +50,18 @@ class ConnectedCharger {
     private var pluggedIn: ChargerKind? = null
     private var lastPoweredBy: ChargerKind? = null
     private var chargeLimitState: ChargeLimitState? = null
+    private var resumedChargerAwaitsBatteryState = false
 
     fun onBatteryChanged(powered: Boolean, pluggedIn: ChargerKind?) {
         this.powered = powered
         this.pluggedIn = pluggedIn
+        resumedChargerAwaitsBatteryState = false
         if (powered) lastPoweredBy = pluggedIn
     }
 
     fun onChargeLimitStateChanged(state: ChargeLimitState?) {
+        resumedChargerAwaitsBatteryState =
+            !powered && (isPaused || resumedChargerAwaitsBatteryState) && state.resumesCharger
         chargeLimitState = state
         if (!isConnected) lastPoweredBy = null
     }
@@ -59,12 +70,14 @@ class ConnectedCharger {
         get() = chargeLimitState.pausesCharger
 
     val isConnected: Boolean
-        get() = chargerCountsAsConnected(powered, chargerPaused = isPaused)
+        get() =
+            chargerCountsAsConnected(powered, chargerPaused = isPaused) ||
+                resumedChargerAwaitsBatteryState
 
     val isWirelessConnected: Boolean
         get() = isConnected && (if (powered) pluggedIn else lastPoweredBy) == ChargerKind.WIRELESS
 
     override fun toString() =
         "ConnectedCharger(powered=$powered, pluggedIn=$pluggedIn, lastPoweredBy=$lastPoweredBy, " +
-            "paused=$isPaused)"
+            "paused=$isPaused, resumedChargerAwaitsBatteryState=$resumedChargerAwaitsBatteryState)"
 }
