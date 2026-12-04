@@ -208,6 +208,7 @@ void MinikinFontSkiaFactory::skip(minikin::BufferReader* reader) const {
     reader->skipString(); // fontPath
     reader->skip<int>(); // fontIndex
     reader->skipArray<minikin::FontVariation>(); // axesPtr, axesCount
+    reader->skip<float>(); // sizeScale
     bool hasVerity = static_cast<bool>(reader->read<int8_t>());
     if (hasVerity) {
         reader->skip<uint32_t>(); // expectedFontRevision
@@ -224,6 +225,7 @@ std::shared_ptr<minikin::MinikinFont> MinikinFontSkiaFactory::create(
     const minikin::FontVariation* axesPtr;
     uint32_t axesCount;
     std::tie(axesPtr, axesCount) = reader.readArray<minikin::FontVariation>();
+    float sizeScale = reader.read<float>();
     bool hasVerity = static_cast<bool>(reader.read<int8_t>());
     uint32_t expectedFontRevision;
     std::string_view expectedPostScriptName;
@@ -257,7 +259,7 @@ std::shared_ptr<minikin::MinikinFont> MinikinFontSkiaFactory::create(
     }
     std::vector<minikin::FontVariation> axes(axesPtr, axesPtr + axesCount);
     std::shared_ptr<minikin::MinikinFont> minikinFont = fonts::createMinikinFontSkia(
-            std::move(data), fontPath, fontPtr, fontSize, fontIndex, axes);
+            std::move(data), fontPath, fontPtr, fontSize, fontIndex, axes, sizeScale);
     if (minikinFont == nullptr) {
         ALOGE("Failed to create MinikinFontSkia: %s", path.c_str());
         return nullptr;
@@ -275,6 +277,7 @@ void MinikinFontSkiaFactory::write(minikin::BufferWriter* writer,
     writer->write<int>(typeface->GetFontIndex());
     const minikin::VariationSettings& axes = typeface->GetAxes();
     writer->writeArray<minikin::FontVariation>(axes.data(), axes.size());
+    writer->write<float>(typeface->GetSizeScale());
     bool hasVerity = getVerity(path);
     writer->write<int8_t>(static_cast<int8_t>(hasVerity));
     if (hasVerity) {

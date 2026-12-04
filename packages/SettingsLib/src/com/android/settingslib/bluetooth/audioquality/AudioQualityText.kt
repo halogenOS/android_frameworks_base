@@ -17,38 +17,61 @@ private const val BITS_PER_KILOBIT = 1000
 
 /**
  * Formats text for the codec and the quality it plays at, such as "LDAC · 990 kbps", "LDAC ·
- * hardware offload" or "Fixed for aptX". It shows the codec alone while the setting of the codec
- * matches none of its levels, and while the LDAC encoder reports no bitrate.
+ * hardware offload" or "Fixed for aptX". The LDAC bitrate comes from
+ * [AudioQualityWithReading.encoderBitrateReading]. It shows only the codec name while the codec
+ * setting matches none of the levels for that codec, and while the LDAC encoder does not report a
+ * bitrate.
+ */
+fun AudioQualityWithReading.formatSummary(context: Context): String =
+    when (val ldac = quality.ldac) {
+        null -> quality.formatSummary(context)
+        else -> quality.formatSummary(context, ldac.findPlayingQuality(encoderBitrateReading))
+    }
+
+/**
+ * Formats text for the codec and the level it runs at, such as "AAC · Variable" or "Fixed for
+ * aptX". It shows only the codec name while the codec setting matches none of the levels for that
+ * codec.
  */
 fun AudioQuality.formatSummary(context: Context): String =
+    formatSummary(context, currentLevel?.bitrate?.let(PlayingQuality::Bitrate))
+
+/** The quality a codec with a user setting plays at. */
+private sealed interface PlayingQuality {
+    data class Bitrate(val bitrate: AudioQualityLevel.Bitrate) : PlayingQuality
+
+    data object HardwareOffload : PlayingQuality
+}
+
+private fun PlayingQuality.formatLabel(context: Context): String =
+    when (this) {
+        is PlayingQuality.Bitrate -> bitrate.formatLabel(context)
+        PlayingQuality.HardwareOffload ->
+            context.getString(R.string.bluetooth_audio_quality_hardware_offload)
+    }
+
+private fun AudioQuality.formatSummary(context: Context, playingQuality: PlayingQuality?): String =
     if (hasUserSetting) {
-        formatPlayingQuality(context)?.let {
+        playingQuality?.let {
             context.getString(
                 R.string.bluetooth_audio_quality_codec_and_level,
                 codecType.codecName,
-                it,
+                it.formatLabel(context),
             )
         } ?: codecType.codecName
     } else {
         context.getString(R.string.bluetooth_audio_quality_fixed, codecType.codecName)
     }
 
-/** The quality the codec plays at: the LDAC encoder reading, or the level the codec runs at. */
-private fun AudioQuality.formatPlayingQuality(context: Context): String? =
-    when (val ldac = ldac) {
-        null -> currentLevel?.formatLabel(context)
-        else -> ldac.formatPlayingQuality(context)
-    }
-
 /**
- * "hardware offload" while the phone encodes LDAC in hardware, otherwise the bitrate the software
- * encoder runs at, or null while it reports none.
+ * Hardware offload while the phone encodes LDAC in hardware, otherwise the bitrate the software
+ * encoder runs at, taken from [reading], or null while the encoder does not report a bitrate.
  */
-private fun LdacQuality.formatPlayingQuality(context: Context): String? =
+private fun LdacQuality.findPlayingQuality(reading: EncoderBitrateReading?): PlayingQuality? =
     if (encodedInHardware) {
-        context.getString(R.string.bluetooth_audio_quality_hardware_offload)
+        PlayingQuality.HardwareOffload
     } else {
-        (encoderBitrate as? EncoderBitrateReading.Running)?.bitrate?.formatLabel(context)
+        (reading as? EncoderBitrateReading.Running)?.bitrate?.let(PlayingQuality::Bitrate)
     }
 
 /** Formats the label of the level from its bitrate. */

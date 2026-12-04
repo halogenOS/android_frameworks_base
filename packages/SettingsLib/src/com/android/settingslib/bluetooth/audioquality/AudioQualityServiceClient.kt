@@ -22,8 +22,10 @@ import com.android.bluetooth.audioquality.aidl.AudioQualityCall
 import com.android.bluetooth.audioquality.aidl.AudioQualityLevel
 import com.android.bluetooth.audioquality.aidl.AudioQualityServiceBinding
 import com.android.bluetooth.audioquality.aidl.AudioQualityServiceCall
+import com.android.bluetooth.audioquality.aidl.EncoderBitrateReading
 import com.android.bluetooth.audioquality.aidl.IAudioQuality
 import com.android.bluetooth.audioquality.aidl.IAudioQualityCollector
+import com.android.bluetooth.audioquality.aidl.IEncoderBitrateCollector
 import com.android.bluetooth.audioquality.aidl.ISendQueueCollector
 import com.android.bluetooth.audioquality.aidl.LdacBitrate
 import com.android.bluetooth.audioquality.aidl.SendQueueReading
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -68,6 +71,9 @@ class AudioQualityServiceClient(private val context: Context, private val scope:
 
     private val qualityFlows = ConcurrentHashMap<BluetoothDevice, SharedFlow<AudioQuality?>>()
 
+    private val encoderBitrateFlows =
+        ConcurrentHashMap<BluetoothDevice, SharedFlow<EncoderBitrateReading?>>()
+
     private val sendQueueFlows = ConcurrentHashMap<BluetoothDevice, SharedFlow<SendQueueReading?>>()
 
     /**
@@ -79,6 +85,26 @@ class AudioQualityServiceClient(private val context: Context, private val scope:
      */
     fun qualityFlow(device: BluetoothDevice): Flow<AudioQuality?> =
         shareForDevice(qualityFlows, device) { it.qualityFlow(device, context.attributionSource) }
+
+    /**
+     * [Flow] of the LDAC bitrate the phone encodes at for [device]: the latest reading first, then
+     * each new reading. It sends null while Bluetooth is off and while the service is not
+     * connected.
+     */
+    fun encoderBitrateFlow(device: BluetoothDevice): Flow<EncoderBitrateReading?> =
+        shareForDevice(encoderBitrateFlows, device) {
+            it.encoderBitrateFlow(device, context.attributionSource)
+        }
+
+    /**
+     * [Flow] of the audio quality reported for [device] with the LDAC bitrate the phone encodes at
+     * for it, combined from [qualityFlow] and [encoderBitrateFlow], so a new reading does not send
+     * the quality across binder again. It sends null while [qualityFlow] sends null.
+     */
+    fun qualityWithReadingFlow(device: BluetoothDevice): Flow<AudioQualityWithReading?> =
+        combine(qualityFlow(device), encoderBitrateFlow(device)) { quality, encoderBitrateReading ->
+            quality?.let { AudioQualityWithReading(it, encoderBitrateReading) }
+        }
 
     /**
      * [Flow] of the send queue readings for [device]: the latest reading first, then the reading of
@@ -213,6 +239,27 @@ private fun IAudioQuality.qualityFlow(
                 }
             }
         service.getQualityFlow(device, attributionSource)?.let { flow ->
+            flow.collect(collector)
+            CollectorRegistration { flow.cancel(collector) }
+        }
+    }
+
+/**
+ * [Flow] of the LDAC bitrate the service reports for [device]. It sends null while the Bluetooth
+ * stack does not allow the caller, and when the call fails.
+ */
+private fun IAudioQuality.encoderBitrateFlow(
+    device: BluetoothDevice,
+    attributionSource: AttributionSource,
+): Flow<EncoderBitrateReading?> =
+    remoteFlow("encoder bitrate", device) { service, send ->
+        val collector =
+            object : IEncoderBitrateCollector.Stub() {
+                override fun emit(reading: EncoderBitrateReading?) {
+                    send(reading)
+                }
+            }
+        service.getEncoderBitrateFlow(device, attributionSource)?.let { flow ->
             flow.collect(collector)
             CollectorRegistration { flow.cancel(collector) }
         }

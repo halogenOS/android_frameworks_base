@@ -22,7 +22,6 @@ import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.RequiresPermission;
-import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.annotation.SystemService;
 import android.annotation.TestApi;
@@ -461,63 +460,6 @@ public class FontManager {
     public @NonNull Map<String, String> getCustomFontFamilyDisplayNames() {
         try {
             return mIFontManager.getCustomFontFamilyDisplayNames();
-        } catch (RemoteException e) {
-            throw e.rethrowFromSystemServer();
-        }
-    }
-
-    /**
-     * Sets the active custom font family.
-     *
-     * <p>When a non-null family name is provided, a fabricated RRO that overrides the framework
-     * {@code config_*FontFamily} resources with the given family is registered and enabled for
-     * every user. Pass {@code null} to clear the overlay and revert to the stock font.
-     *
-     * <p>The caller must hold {@code INSTALL_CUSTOM_FONTS}.
-     *
-     * @param familyName the installed custom family to activate, or {@code null} to clear
-     * @return a result code
-     * @hide
-     */
-    @RequiresPermission(Manifest.permission.INSTALL_CUSTOM_FONTS)
-    public @ResultCode int setActiveCustomFontFamily(@Nullable String familyName) {
-        try {
-            return mIFontManager.setActiveCustomFontFamily(familyName);
-        } catch (RemoteException e) {
-            throw e.rethrowFromSystemServer();
-        }
-    }
-
-    /**
-     * Returns the currently active custom font family, or {@code null} if none is set.
-     *
-     * <p>The caller must hold {@code INSTALL_CUSTOM_FONTS}.
-     *
-     * @hide
-     */
-    @RequiresPermission(Manifest.permission.INSTALL_CUSTOM_FONTS)
-    public @Nullable String getActiveCustomFontFamily() {
-        try {
-            return mIFontManager.getActiveCustomFontFamily();
-        } catch (RemoteException e) {
-            throw e.rethrowFromSystemServer();
-        }
-    }
-
-    /**
-     * Returns the default font family name for this device: the font family provided by the
-     * default font package when the device sets one, the body font family otherwise. A font picker
-     * previews this family for the "Default / Stock" option. The returned name is safe to pass to
-     * {@link Typeface#create(String, int)}.
-     *
-     * <p>The caller must hold {@code INSTALL_CUSTOM_FONTS}.
-     *
-     * @hide
-     */
-    @RequiresPermission(Manifest.permission.INSTALL_CUSTOM_FONTS)
-    public @Nullable String getDefaultFontFamily() {
-        try {
-            return mIFontManager.getDefaultFontFamily();
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }

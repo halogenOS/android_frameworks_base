@@ -285,6 +285,7 @@ public final class SystemFonts {
                         .setSlant(fontConfig.getStyle().getSlant())
                         .setTtcIndex(fontConfig.getTtcIndex())
                         .setFontVariationSettings(fontConfig.getFontVariationSettings())
+                        .setSizeScale(fontConfig.getSizeScale())
                         .build();
             } catch (IOException e) {
                 throw new RuntimeException(e);  // Never reaches here

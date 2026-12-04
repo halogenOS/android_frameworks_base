@@ -12867,6 +12867,16 @@ public final class Settings {
         public static final String LOCKSCREEN_SHOW_WALLET = "lockscreen_show_wallet";
 
         /**
+         * Whether the lock screen indication line sits above the under-display fingerprint sensor
+         * instead of below it. Has no effect without an under-display fingerprint sensor.
+         *
+         * @hide
+         */
+        @Readable
+        public static final String LOCK_SCREEN_INDICATION_ABOVE_UDFPS =
+                "lock_screen_indication_above_udfps";
+
+        /**
          * Whether to use the lockscreen double-line clock
          *
          * @hide
@@ -13219,8 +13229,20 @@ public final class Settings {
                 "theme_customization_overlay_packages";
 
         /**
-         * Font family name for the system font, picked by the user, or {@code null} for the
-         * default font.
+         * The fonts picked by the user, as a JSON object: {@code {"all": family}} for all text, or
+         * the font family of each font use case by its key, such as {@code {"body": family}}. A
+         * use case without a font draws in the font that
+         * {@code custom.graphics.fonts.FontSelection#getFamilyFor} gives it. Written through
+         * {@code custom.graphics.fonts.IFontSelectionManager#setFontSelection}.
+         *
+         * @hide
+         */
+        public static final String CUSTOM_FONT_SELECTION = "custom_font_selection";
+
+        /**
+         * The one font family for all text that earlier builds stored. It is not backed up, but a
+         * restore of a backup of such a build still accepts it, and the system moves it into
+         * {@link #CUSTOM_FONT_SELECTION}.
          *
          * @hide
          */
@@ -13791,7 +13813,8 @@ public final class Settings {
         public static final String[] LEGACY_RESTORE_SETTINGS = {
                 ENABLED_NOTIFICATION_LISTENERS,
                 ENABLED_NOTIFICATION_ASSISTANT,
-                ENABLED_NOTIFICATION_POLICY_ACCESS_PACKAGES
+                ENABLED_NOTIFICATION_POLICY_ACCESS_PACKAGES,
+                CUSTOM_FONT_FAMILY
         };
 
         /**

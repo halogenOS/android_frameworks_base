@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: The halogenOS Project
+// SPDX-License-Identifier: Apache-2.0
+
+package {
+    default_applicable_licenses: ["frameworks_base_license"],
+}
+
+java_binary_host {
+    name: "services.fontselection-table-generator",
+    srcs: ["generator/**/*.kt"],
+    main_class: "com.android.server.fontselection.FontUseCaseTableGeneratorKt",
+    static_libs: ["kotlinpoet"],
+    visibility: ["//visibility:private"],
+}
+
+genrule {
+    name: "services.fontselection-table",
+    srcs: [
+        "font_use_cases.xsd",
+        "font_use_cases.xml",
+        ":frameworks-base-core-res-custom_symbols.xml",
+    ],
+    out: ["FontUseCaseResourceTable.kt"],
+    tools: ["services.fontselection-table-generator"],
+    cmd: "$(location services.fontselection-table-generator) $(location font_use_cases.xsd) " +
+        "$(location font_use_cases.xml) $(location :frameworks-base-core-res-custom_symbols.xml) " +
+        "$(out)",
+    visibility: ["//visibility:private"],
+}
+
+java_library_static {
+    name: "services.fontselection",
+    defaults: ["platform_service_defaults"],
+    srcs: [
+        "java/**/*.kt",
+        ":services.fontselection-table",
+    ],
+    static_libs: ["custom.graphics.fonts"],
+    jarjar_rules: "jarjar-rules.txt",
+}

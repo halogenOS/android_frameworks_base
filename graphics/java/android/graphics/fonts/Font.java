@@ -87,6 +87,7 @@ public final class Font {
         private @IntRange(from = -1, to = 1) int mItalic = NOT_SPECIFIED;
         private @IntRange(from = 0) int mTtcIndex = 0;
         private @Nullable FontVariationAxis[] mAxes = null;
+        private float mSizeScale = 1.0f;
         private @Nullable IOException mException;
 
         /**
@@ -252,6 +253,7 @@ public final class Font {
             mAxes = font.getAxes();
             mFile = font.getFile();
             mTtcIndex = font.getTtcIndex();
+            mSizeScale = font.getSizeScale();
         }
 
         /**
@@ -454,6 +456,18 @@ public final class Font {
         }
 
         /**
+         * Sets the factor by which the font scales the text size of every paint it draws with.
+         *
+         * @param sizeScale a finite factor greater than zero
+         * @return this builder
+         * @hide
+         */
+        public @NonNull Builder setSizeScale(float sizeScale) {
+            mSizeScale = requireValidSizeScale(sizeScale);
+            return this;
+        }
+
+        /**
          * Creates the font based on the configured values.
          * @return the Font object
          */
@@ -493,10 +507,11 @@ public final class Font {
             final Font font;
             if (mFont == null) {
                 ptr = nBuild(builderPtr, readonlyBuffer, filePath, mLocaleList, mWeight, italic,
-                        mTtcIndex);
+                        mTtcIndex, mSizeScale);
                 font = new Font(ptr);
             } else {
-                ptr = nClone(mFont.getNativePtr(), builderPtr, mWeight, italic, mTtcIndex);
+                ptr = nClone(mFont.getNativePtr(), builderPtr, mWeight, italic, mTtcIndex,
+                        mSizeScale);
                 font = new Font(ptr);
             }
             return font;
@@ -510,11 +525,12 @@ public final class Font {
         private static native void nAddAxis(long builderPtr, int tag, float value);
         private static native long nBuild(
                 long builderPtr, @NonNull ByteBuffer buffer, @NonNull String filePath,
-                @NonNull String localeList, int weight, boolean italic, int ttcIndex);
+                @NonNull String localeList, int weight, boolean italic, int ttcIndex,
+                float sizeScale);
 
         @FastNative
         private static native long nClone(long fontPtr, long builderPtr, int weight,
-                boolean italic, int ttcIndex);
+                boolean italic, int ttcIndex, float sizeScale);
     }
 
     private final long mNativePtr;  // address of the shared ptr of minikin::Font
@@ -816,13 +832,36 @@ public final class Font {
         return myBuffer.equals(otherBuffer);
     }
 
+    /**
+     * Returns the factor by which this font scales the text size of every paint it draws with.
+     *
+     * @see Builder#setSizeScale(float)
+     * @hide
+     */
+    public float getSizeScale() {
+        return nGetSizeScale(mNativePtr);
+    }
+
+    /**
+     * Returns {@code sizeScale}, the factor by which a font scales the text size, and throws
+     * IllegalArgumentException unless it is finite and greater than zero.
+     *
+     * @hide
+     */
+    public static float requireValidSizeScale(float sizeScale) {
+        return Preconditions.checkArgumentPositive(
+                Preconditions.checkArgumentFinite(sizeScale, "sizeScale"),
+                "sizeScale must be greater than zero");
+    }
+
     /** @hide */
     public boolean paramEquals(@NonNull Font f) {
         return f.getStyle().equals(getStyle())
                 && f.getTtcIndex() == getTtcIndex()
                 && Arrays.equals(f.getAxes(), getAxes())
                 && Objects.equals(f.getLocaleList(), getLocaleList())
-                && Objects.equals(getFile(), f.getFile());
+                && Objects.equals(getFile(), f.getFile())
+                && Float.compare(f.getSizeScale(), getSizeScale()) == 0;
     }
 
     @Override
@@ -859,7 +898,8 @@ public final class Font {
                 // data which is not performant e.g. for HashMap. The hash collision are less likely
                 // happens because it is unlikely happens the different font files has exactly the
                 // same size.
-                getLocaleList());
+                getLocaleList(),
+                getSizeScale());
     }
 
     @Override
@@ -900,6 +940,9 @@ public final class Font {
 
     @CriticalNative
     private static native int nGetSourceId(long font);
+
+    @CriticalNative
+    private static native float nGetSizeScale(long font);
 
     @CriticalNative
     private static native long nGetReleaseNativeFont();

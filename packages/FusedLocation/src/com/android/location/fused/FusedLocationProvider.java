@@ -17,8 +17,10 @@
 package com.android.location.fused;
 
 import static android.content.Intent.ACTION_USER_SWITCHED;
+import static android.location.LocationManager.EXTRA_PROVIDER_NAME;
 import static android.location.LocationManager.GPS_PROVIDER;
 import static android.location.LocationManager.NETWORK_PROVIDER;
+import static android.location.LocationManager.PROVIDERS_CHANGED_ACTION;
 import static android.location.LocationRequest.QUALITY_HIGH_ACCURACY;
 import static android.location.provider.ProviderProperties.ACCURACY_FINE;
 import static android.location.provider.ProviderProperties.POWER_USAGE_LOW;
@@ -26,6 +28,7 @@ import static android.location.provider.ProviderProperties.POWER_USAGE_LOW;
 import static com.android.location.provider.ProviderRequestUnbundled.INTERVAL_DISABLED;
 
 import android.annotation.Nullable;
+import android.app.ActivityManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -38,6 +41,7 @@ import android.location.provider.LocationProviderBase;
 import android.location.provider.ProviderProperties;
 import android.location.provider.ProviderRequest;
 import android.os.Bundle;
+import android.os.UserHandle;
 import android.util.Log;
 import android.util.SparseArray;
 
@@ -73,12 +77,10 @@ public class FusedLocationProvider extends LocationProviderBase {
     private final ChildLocationListener mGpsListener;
     private final ChildLocationListener mNetworkListener;
     private final BroadcastReceiver mUserChangeReceiver;
+    private final BroadcastReceiver mNetworkProviderChangeReceiver;
 
     @GuardedBy("mLock")
     boolean mGpsPresent;
-
-    @GuardedBy("mLock")
-    boolean mNlpPresent;
 
     @GuardedBy("mLock")
     private ProviderRequest mRequest;
@@ -105,15 +107,29 @@ public class FusedLocationProvider extends LocationProviderBase {
             }
         };
 
+        mNetworkProviderChangeReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (!NETWORK_PROVIDER.equals(intent.getStringExtra(EXTRA_PROVIDER_NAME))) {
+                    return;
+                }
+
+                onNetworkProviderChanged();
+            }
+        };
+
         mRequest = ProviderRequest.EMPTY_REQUEST;
     }
 
     void start() {
         mContext.registerReceiver(mUserChangeReceiver, new IntentFilter(ACTION_USER_SWITCHED));
+        mContext.registerReceiverForAllUsers(mNetworkProviderChangeReceiver,
+                new IntentFilter(PROVIDERS_CHANGED_ACTION), null, null);
     }
 
     void stop() {
         mContext.unregisterReceiver(mUserChangeReceiver);
+        mContext.unregisterReceiver(mNetworkProviderChangeReceiver);
 
         synchronized (mLock) {
             mRequest = ProviderRequest.EMPTY_REQUEST;
@@ -167,16 +183,19 @@ public class FusedLocationProvider extends LocationProviderBase {
         if (!mGpsPresent) {
             mGpsPresent = mLocationManager.hasProvider(GPS_PROVIDER);
         }
-        if (!mNlpPresent) {
-            mNlpPresent = mLocationManager.hasProvider(NETWORK_PROVIDER);
-        }
+        boolean networkEnabled = mLocationManager.isProviderEnabledForUser(NETWORK_PROVIDER,
+                UserHandle.of(ActivityManager.getCurrentUser()));
+        boolean requestUsesNetwork = networkEnabled
+                || (mRequest.isLocationSettingsIgnored()
+                        && mLocationManager.hasProvider(NETWORK_PROVIDER));
 
         boolean requestAllowsGps = mRequest.getQuality() == QUALITY_HIGH_ACCURACY
                 && mRequest.getIntervalMillis() <= MAX_GPS_INTERVAL_MS;
         long gpsInterval =
-                mGpsPresent && (requestAllowsGps || !mNlpPresent)
+                mGpsPresent && (requestAllowsGps || !networkEnabled)
                         ? mRequest.getIntervalMillis() : INTERVAL_DISABLED;
-        long networkInterval = mNlpPresent ? mRequest.getIntervalMillis() : INTERVAL_DISABLED;
+        long networkInterval =
+                requestUsesNetwork ? mRequest.getIntervalMillis() : INTERVAL_DISABLED;
 
         mGpsListener.resetProviderRequest(gpsInterval);
         mNetworkListener.resetProviderRequest(networkInterval);
@@ -204,6 +223,13 @@ public class FusedLocationProvider extends LocationProviderBase {
             mFusedLocation = null;
             mGpsListener.clearLocation();
             mNetworkListener.clearLocation();
+            updateRequirementsLocked();
+        }
+    }
+
+    void onNetworkProviderChanged() {
+        synchronized (mLock) {
+            updateRequirementsLocked();
         }
     }
 

@@ -26,5 +26,5 @@
     <string name="font_family_body_2_material">sans-serif-condensed</string>
     <string name="font_family_body_1_material">sans-serif-condensed-light</string>
     <string name="font_family_caption_material">sans-serif-condensed-light</string>
-    <string name="font_family_button_material">sans-serif-condensed</string>
+    <string name="font_family_button_material">@string/config_condensedButtonFontFamily</string>
  </resources>

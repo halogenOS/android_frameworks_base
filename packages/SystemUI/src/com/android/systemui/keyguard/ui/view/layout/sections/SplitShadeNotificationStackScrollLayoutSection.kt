@@ -23,6 +23,7 @@ import androidx.constraintlayout.widget.ConstraintSet.END
 import androidx.constraintlayout.widget.ConstraintSet.PARENT_ID
 import androidx.constraintlayout.widget.ConstraintSet.START
 import androidx.constraintlayout.widget.ConstraintSet.TOP
+import com.android.systemui.keyguard.domain.interactor.KeyguardIndicationPositionInteractor
 import com.android.systemui.res.R
 import com.android.systemui.shade.NotificationPanelView
 import com.android.systemui.shade.ShadeDisplayAware
@@ -40,6 +41,7 @@ constructor(
     sharedNotificationContainer: SharedNotificationContainer,
     sharedNotificationContainerViewModel: SharedNotificationContainerViewModel,
     sharedNotificationContainerBinder: SharedNotificationContainerBinder,
+    indicationPositionInteractor: KeyguardIndicationPositionInteractor,
 ) :
     NotificationStackScrollLayoutSection(
         context,
@@ -47,6 +49,7 @@ constructor(
         sharedNotificationContainer,
         sharedNotificationContainerViewModel,
         sharedNotificationContainerBinder,
+        indicationPositionInteractor,
     ) {
     override fun applyConstraints(constraintSet: ConstraintSet) {
         constraintSet.apply {

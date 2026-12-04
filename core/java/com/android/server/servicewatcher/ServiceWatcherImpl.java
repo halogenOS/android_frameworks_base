@@ -70,6 +70,8 @@ class ServiceWatcherImpl<TBoundServiceInfo extends BoundServiceInfo> implements 
     private @Nullable String mDisconnectedService;
     private long mDisconnectedStartTime;
     private int mDisconnectedCount;
+    // only accessed on the handler thread
+    private boolean mBindingForeground;
 
     private final PackageMonitor mPackageMonitor = new PackageMonitor() {
         @Override
@@ -150,6 +152,17 @@ class ServiceWatcherImpl<TBoundServiceInfo extends BoundServiceInfo> implements 
         mHandler.post(() -> serviceConnection.runOnBinder(operation));
     }
 
+    @Override
+    public synchronized void setBindingForeground(boolean foreground) {
+        MyServiceConnection serviceConnection = mServiceConnection;
+        mHandler.post(() -> {
+            if (mBindingForeground != foreground) {
+                mBindingForeground = foreground;
+                serviceConnection.updateBindFlags();
+            }
+        });
+    }
+
     synchronized void onServiceChanged(boolean forceRebind) {
         TBoundServiceInfo newBoundServiceInfo;
         if (mRegistered) {
@@ -205,6 +218,7 @@ class ServiceWatcherImpl<TBoundServiceInfo extends BoundServiceInfo> implements 
         private volatile @Nullable IBinder mBinder;
         private @Nullable Runnable mRebinder;
         private boolean mForcingRebind;
+        private boolean mBound;
 
         MyServiceConnection(@Nullable TBoundServiceInfo boundServiceInfo) {
             mBoundServiceInfo = boundServiceInfo;
@@ -236,9 +250,9 @@ class ServiceWatcherImpl<TBoundServiceInfo extends BoundServiceInfo> implements 
             Intent bindIntent = new Intent(mBoundServiceInfo.getAction()).setComponent(
                     mBoundServiceInfo.getComponentName());
             try {
-                if (!mContext.bindServiceAsUser(bindIntent, this,
-                        mBoundServiceInfo.getFlags(),
-                        mHandler, UserHandle.of(mBoundServiceInfo.getUserId()))) {
+                mBound = mContext.bindServiceAsUser(bindIntent, this, getBindFlags(), mHandler,
+                        UserHandle.of(mBoundServiceInfo.getUserId()));
+                if (!mBound) {
                     Log.e(TAG, "[" + mTag + "] unexpected bind failure - retrying later");
                     mRebinder = this::bind;
                     mHandler.postDelayed(mRebinder, RETRY_DELAY_MS);
@@ -266,8 +280,29 @@ class ServiceWatcherImpl<TBoundServiceInfo extends BoundServiceInfo> implements 
             } else {
                 mContext.unbindService(this);
             }
+            mBound = false;
 
             onServiceDisconnected(mBoundServiceInfo.getComponentName());
+        }
+
+        void updateBindFlags() {
+            Preconditions.checkState(Looper.myLooper() == mHandler.getLooper());
+
+            if (!mBound) {
+                return;
+            }
+
+            if (android.content.flags.Flags.enableUpdateServiceBindings()) {
+                mContext.rebindService(this, getBindFlags());
+            } else {
+                onServiceChanged(/*forceRebind=*/ true);
+            }
+        }
+
+        private Context.BindServiceFlags getBindFlags() {
+            long flags = mBoundServiceInfo.getFlags();
+            return Context.BindServiceFlags.of(
+                    mBindingForeground ? flags & ~Context.BIND_NOT_FOREGROUND : flags);
         }
 
         void runOnBinder(BinderOperation operation) {

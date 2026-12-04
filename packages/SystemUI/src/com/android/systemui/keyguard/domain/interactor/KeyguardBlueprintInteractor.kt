@@ -37,6 +37,7 @@ import com.android.systemui.shade.shared.model.ShadeMode
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 
@@ -50,6 +51,7 @@ constructor(
     @ShadeDisplayAware private val configurationInteractor: ConfigurationInteractor,
     private val fingerprintPropertyInteractor: FingerprintPropertyInteractor,
     private val smartspaceSection: SmartspaceSection,
+    private val indicationPositionInteractor: KeyguardIndicationPositionInteractor,
 ) : CoreStartable {
     /** The current blueprint for the lockscreen. */
     val blueprint: StateFlow<KeyguardBlueprint> = keyguardBlueprintRepository.blueprint
@@ -76,6 +78,9 @@ constructor(
             fingerprintPropertyInteractor.propertiesInitialized
                 .filter { it }
                 .collect { refreshBlueprint() }
+        }
+        applicationScope.launch {
+            indicationPositionInteractor.isAboveUdfps.drop(1).collect { refreshBlueprint() }
         }
         applicationScope.launch {
             val refreshConfig =

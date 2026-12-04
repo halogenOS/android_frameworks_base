@@ -815,11 +815,10 @@ public class LocationProviderManagerTest {
                 PERMISSION_FINE,
                 listener);
 
-        // coarse requests are subject to the coarse minimum interval, and their quality is capped
-        // at balanced instead of being lowered to low power
+        // coarse requests are subject to the coarse minimum interval and lowered to low power
         assertThat(mProvider.getRequest().getIntervalMillis()).isEqualTo(10 * 60 * 1000);
         assertThat(mProvider.getRequest().getQuality()).isEqualTo(
-                LocationRequest.QUALITY_BALANCED_POWER_ACCURACY);
+                LocationRequest.QUALITY_LOW_POWER);
 
         Location loc = createLocation(NAME, mRandom);
         mProvider.setProviderLocation(loc);

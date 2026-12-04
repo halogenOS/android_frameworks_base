@@ -60,7 +60,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:padding="12dp"
-            android:fontFamily="@string/config_headlineFontFamilyMedium"
+            android:fontFamily="@string/config_buttonFontFamily"
             android:textSize="14sp"
             android:textColor="@color/materialColorOnSurface"
             android:layout_centerHorizontal="true"

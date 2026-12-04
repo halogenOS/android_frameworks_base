@@ -18,6 +18,7 @@
 package com.android.systemui.keyguard.domain.interactor
 
 import android.platform.test.annotations.DisableFlags
+import android.provider.Settings.Secure.LOCK_SCREEN_INDICATION_ABOVE_UDFPS
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.Flags.FLAG_DUAL_SHADE
@@ -39,10 +40,12 @@ import com.android.systemui.shade.domain.interactor.enableSingleShade
 import com.android.systemui.shade.domain.interactor.enableSplitShade
 import com.android.systemui.testKosmos
 import com.android.systemui.util.mockito.any
+import com.android.systemui.util.settings.fakeSettings
 import com.google.common.truth.Truth.assertThat
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.Mockito.atLeastOnce
 import org.mockito.Mockito.reset
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
@@ -115,6 +118,24 @@ class KeyguardBlueprintInteractorTest : SysuiTestCase() {
             runCurrent()
             advanceUntilIdle()
             verify(keyguardBlueprintRepository, times(2)).refreshBlueprint(any())
+        }
+    }
+
+    @Test
+    @DisableSceneContainer
+    fun indicationPositionChanged_updatesBlueprint() {
+        kosmos.runTest {
+            fakeFingerprintPropertyRepository.supportsUdfps()
+            underTest.start()
+            runCurrent()
+            reset(keyguardBlueprintRepository)
+
+            fakeSettings.putBoolForUser(LOCK_SCREEN_INDICATION_ABOVE_UDFPS, true, 0)
+
+            runCurrent()
+            advanceUntilIdle()
+            // The spied repository records its own calls too, so only presence is the rule here.
+            verify(keyguardBlueprintRepository, atLeastOnce()).refreshBlueprint(any())
         }
     }
 

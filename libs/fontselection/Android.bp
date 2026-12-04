@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: The halogenOS Project
+// SPDX-License-Identifier: Apache-2.0
+
+package {
+    default_applicable_licenses: ["frameworks_base_license"],
+}
+
+// Binder interface of the font selection service in system_server, with the types it passes and
+// the client that apps call it through
+java_library {
+    name: "custom.graphics.fonts",
+    srcs: [
+        "src/**/*.aidl",
+        "src/**/*.kt",
+    ],
+    visibility: [
+        "//frameworks/base/services/fontselection",
+        "//packages/apps/ThemePicker",
+    ],
+}

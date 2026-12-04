@@ -37,7 +37,7 @@ class InstalledFontStore(
     val staging = FontFileStaging(File(dir, STAGING_DIR_NAME), fontReader, typefaceCheck)
 
     /** The fonts of each family by family name, each list sorted by weight and slant. */
-    private var families = TreeMap<String, List<FontConfig.Font>>()
+    private var families = TreeMap<String, List<MeasuredFont>>()
 
     val familyNames: Set<String>
         get() = families.keys.toSet()
@@ -56,7 +56,7 @@ class InstalledFontStore(
             FileUtils.listFilesOrEmpty(dir)
                 .filter { it != staging.dir }
                 .mapNotNull(::loadFamily)
-                .toMap(TreeMap<String, List<FontConfig.Font>>())
+                .toMap(TreeMap<String, List<MeasuredFont>>())
     }
 
     /**
@@ -97,13 +97,17 @@ class InstalledFontStore(
         return true
     }
 
-    /** Returns [config] with every installed font family whose name [config] does not use. */
-    fun addFamiliesTo(config: FontConfig): FontConfig {
+    /**
+     * Returns [config] with every installed font family whose name [config] does not use, scaled to
+     * the reference font of [sizeReference] in [config].
+     */
+    fun addFamiliesTo(config: FontConfig, sizeReference: FontSizeReference): FontConfig {
         val takenNames = config.familyNames
+        val sizeAdjust = sizeReference.adjustFor(config)
         return config.withNamedFamilies(
             families
                 .filterKeys { it !in takenNames }
-                .map { (name, fonts) -> namedFamilyListOf(name, fonts) }
+                .map { (name, fonts) -> namedFamilyListOf(name, sizeAdjust.applyTo(fonts)) }
         )
     }
 
@@ -133,10 +137,10 @@ class InstalledFontStore(
      * Reads the family in [familyDir], and deletes the files that no longer belong to it, or the
      * directory when no font belongs to it.
      */
-    private fun loadFamily(familyDir: File): Pair<String, List<FontConfig.Font>>? {
+    private fun loadFamily(familyDir: File): Pair<String, List<MeasuredFont>>? {
         val entries = FamilyEntries(familyDir)
         val fonts = readFamily(familyDir, entries)
-        val keptFiles = fonts.mapTo(HashSet()) { it.font.file }
+        val keptFiles = fonts.mapTo(HashSet()) { it.measuredFont.font.file }
         val (markers, obsoleteFiles) =
             entries.files.filterNot { it in keptFiles }.partition { it in entries.removalMarkers }
         obsoleteFiles.forEach(::deleteTree)
@@ -166,7 +170,7 @@ class InstalledFontStore(
             if (familyName == null || familyDirOf(familyName) != familyDir) {
                 throw IOException("Font file of another family")
             }
-            StoredFont(familyName, contents.font)
+            StoredFont(familyName, contents.measuredFont)
         } catch (e: IOException) {
             Slog.e(TAG, "Skipping installed font file $file", e)
             null
@@ -177,10 +181,10 @@ class InstalledFontStore(
         File(dir, sha256DigestOf(familyName.toByteArray()))
 }
 
-private data class StoredFont(val familyName: String, val font: FontConfig.Font)
+private data class StoredFont(val familyName: String, val measuredFont: MeasuredFont)
 
-private val List<StoredFont>.fontsByStyle: List<FontConfig.Font>
-    get() = map { it.font }.sortedWith(STYLE_ORDER)
+private val List<StoredFont>.fontsByStyle: List<MeasuredFont>
+    get() = map { it.measuredFont }.sortedWith(STYLE_ORDER)
 
 /** The files of a family directory, read by the names they were written under. */
 private class FamilyEntries(familyDir: File) {
@@ -235,7 +239,7 @@ private data class EntryName(val subject: String, val generation: Int) {
 private fun syncDir(dir: File) =
     FileChannel.open(dir.toPath(), StandardOpenOption.READ).use { it.force(true) }
 
-private val STYLE_ORDER = compareBy<FontConfig.Font>({ it.style.weight }, { it.style.slant })
+private val STYLE_ORDER = compareBy<MeasuredFont>({ it.font.style.weight }, { it.font.style.slant })
 
 private val FONT_SUBJECT = Regex("[0-9]+-[0-9]+")
 

@@ -598,7 +598,8 @@ namespace PaintGlue {
         return result;
     }
 
-    static SkScalar getMetricsInternal(jlong paintHandle, SkFontMetrics* metrics, bool useLocale) {
+    static SkScalar getMetricsInternal(jlong paintHandle, SkFontMetrics* metrics, bool useLocale,
+                                       SkScalar* outScaledSize = nullptr) {
         const int kElegantTop = 2500;
         const int kElegantBottom = -1000;
         const int kElegantAscent = 1900;
@@ -610,15 +611,21 @@ namespace PaintGlue {
         typeface = Typeface::resolveDefault(typeface);
         minikin::FakedFont baseFont =
                 typeface->getFontCollection()->baseFontFaked(typeface->getFontStyle());
+        float saveSize = font->getSize();
         float saveSkewX = font->getSkewX();
         bool savefakeBold = font->isEmbolden();
         MinikinFontSkia::populateSkFont(font, baseFont.typeface().get(), baseFont.fakery);
+        const SkScalar scaledSize = font->getSize();
         SkScalar spacing = font->getMetrics(metrics);
-        // The populateSkPaint call may have changed fake bold / text skew
+        // The populateSkPaint call may have changed text size / fake bold / text skew
         // because we want to measure with those effects applied, so now
         // restore the original settings.
+        font->setSize(saveSize);
         font->setSkewX(saveSkewX);
         font->setEmbolden(savefakeBold);
+        if (outScaledSize != nullptr) {
+            *outScaledSize = scaledSize;
+        }
 
         // Don't use hard coded vertical metrics if target SDK is 35 or later.
 #ifdef __ANDROID__
@@ -629,7 +636,7 @@ namespace PaintGlue {
         bool useHardCodedMetrics = !isTargetSdk35OrLater &&
                                    (paint->getFamilyVariant() == minikin::FamilyVariant::ELEGANT);
         if (useHardCodedMetrics) {
-            SkScalar size = font->getSize();
+            const SkScalar size = scaledSize;
             metrics->fTop = -size * kElegantTop / 2048;
             metrics->fBottom = -size * kElegantBottom / 2048;
             metrics->fAscent = -size * kElegantAscent / 2048;
@@ -1073,24 +1080,24 @@ namespace PaintGlue {
 
     static jfloat getUnderlinePosition(CRITICAL_JNI_PARAMS_COMMA jlong paintHandle) {
         SkFontMetrics metrics;
-        getMetricsInternal(paintHandle, &metrics, false /* useLocale */);
+        SkScalar textSize;
+        getMetricsInternal(paintHandle, &metrics, false /* useLocale */, &textSize);
         SkScalar position;
         if (metrics.hasUnderlinePosition(&position)) {
             return SkScalarToFloat(position);
         } else {
-            const SkScalar textSize = reinterpret_cast<Paint*>(paintHandle)->getSkFont().getSize();
             return SkScalarToFloat(Paint::kStdUnderline_Top * textSize);
         }
     }
 
     static jfloat getUnderlineThickness(CRITICAL_JNI_PARAMS_COMMA jlong paintHandle) {
         SkFontMetrics metrics;
-        getMetricsInternal(paintHandle, &metrics, false /* useLocale */);
+        SkScalar textSize;
+        getMetricsInternal(paintHandle, &metrics, false /* useLocale */, &textSize);
         SkScalar thickness;
         if (metrics.hasUnderlineThickness(&thickness)) {
             return SkScalarToFloat(thickness);
         } else {
-            const SkScalar textSize = reinterpret_cast<Paint*>(paintHandle)->getSkFont().getSize();
             return SkScalarToFloat(Paint::kStdUnderline_Thickness * textSize);
         }
     }

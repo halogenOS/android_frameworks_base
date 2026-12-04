@@ -67,25 +67,24 @@ public class ProxyLocationProvider extends AbstractLocationProvider implements
      */
     @Nullable
     public static ProxyLocationProvider create(Context context, String provider, String action,
-            int enableOverlayResId, int nonOverlayPackageResId) {
-        ProxyLocationProvider proxy = new ProxyLocationProvider(context, provider, action,
-                enableOverlayResId, nonOverlayPackageResId);
-        if (proxy.checkServiceResolves()) {
-            return proxy;
-        } else {
-            return null;
-        }
+            int enableOverlayResId, int nonOverlayPackageResId, int unstableOverlayFallbackResId) {
+        return create(context, provider, action, enableOverlayResId, nonOverlayPackageResId,
+                context.getResources().getBoolean(unstableOverlayFallbackResId),
+                ServiceWatcher.BoundServiceInfo.DEFAULT_FLAGS, /*foregroundWhileActive=*/false);
     }
 
     /**
-     * Creates and registers this proxy. If no suitable service is available for the proxy, returns
-     * null.
+     * Creates and registers this proxy, binding its service with the given flags. With
+     * foregroundWhileActive, the binding drops {@link Context#BIND_NOT_FOREGROUND} while a request
+     * is active. If no suitable service is available for the proxy, returns null.
      */
     @Nullable
     public static ProxyLocationProvider create(Context context, String provider, String action,
-            int enableOverlayResId, int nonOverlayPackageResId, int unstableOverlayFallbackResId) {
+            int enableOverlayResId, int nonOverlayPackageResId, boolean unstableFallbackEnabled,
+            long bindFlags, boolean foregroundWhileActive) {
         ProxyLocationProvider proxy = new ProxyLocationProvider(context, provider, action,
-                enableOverlayResId, nonOverlayPackageResId, unstableOverlayFallbackResId);
+                enableOverlayResId, nonOverlayPackageResId, unstableFallbackEnabled, bindFlags,
+                foregroundWhileActive);
         if (proxy.checkServiceResolves()) {
             return proxy;
         } else {
@@ -98,6 +97,7 @@ public class ProxyLocationProvider extends AbstractLocationProvider implements
     final Context mContext;
     final ServiceWatcher mServiceWatcher;
     final String mName;
+    final boolean mForegroundWhileActive;
 
     @GuardedBy("mLock")
     final ArrayList<Runnable> mFlushListeners = new ArrayList<>(0);
@@ -112,34 +112,18 @@ public class ProxyLocationProvider extends AbstractLocationProvider implements
     private volatile ProviderRequest mRequest;
 
     private ProxyLocationProvider(Context context, String provider, String action,
-            int enableOverlayResId, int nonOverlayPackageResId) {
+            int enableOverlayResId, int nonOverlayPackageResId, boolean unstableFallbackEnabled,
+            long bindFlags, boolean foregroundWhileActive) {
         // safe to use direct executor since our locks are not acquired in a code path invoked by
         // our owning provider
         super(DIRECT_EXECUTOR, null, null, Collections.emptySet());
 
         mContext = context;
-        mServiceWatcher = ServiceWatcher.create(context, provider,
-                CurrentUserServiceSupplier.createFromConfig(context, action, enableOverlayResId,
-                        nonOverlayPackageResId), this);
-        mName = provider;
-
-        mProxy = null;
-        mRequest = ProviderRequest.EMPTY_REQUEST;
-    }
-
-    private ProxyLocationProvider(Context context, String provider, String action,
-            int enableOverlayResId, int nonOverlayPackageResId, int unstableOverlayFallbackResId) {
-        // safe to use direct executor since our locks are not acquired in a code path invoked by
-        // our owning provider
-        super(DIRECT_EXECUTOR, null, null, Collections.emptySet());
-
-        mContext = context;
-        boolean unstableFallbackEnabled =
-            context.getResources().getBoolean(unstableOverlayFallbackResId);
         mServiceWatcher = ServiceWatcher.create(context, provider, unstableFallbackEnabled,
                 CurrentUserServiceSupplier.createFromConfig(context, action, enableOverlayResId,
-                        nonOverlayPackageResId), this);
+                        nonOverlayPackageResId, bindFlags), this);
         mName = provider;
+        mForegroundWhileActive = foregroundWhileActive;
 
         mProxy = null;
         mRequest = ProviderRequest.EMPTY_REQUEST;
@@ -213,6 +197,9 @@ public class ProxyLocationProvider extends AbstractLocationProvider implements
     @Override
     protected void onSetRequest(ProviderRequest request) {
         mRequest = request;
+        if (mForegroundWhileActive) {
+            mServiceWatcher.setBindingForeground(request.isActive());
+        }
         mServiceWatcher.runOnBinder(binder -> {
             ILocationProvider provider = ILocationProvider.Stub.asInterface(binder);
             provider.setRequest(request);

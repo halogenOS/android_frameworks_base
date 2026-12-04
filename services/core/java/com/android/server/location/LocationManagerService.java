@@ -20,6 +20,11 @@ import static android.Manifest.permission.INTERACT_ACROSS_USERS;
 import static android.Manifest.permission.LOCATION_BYPASS;
 import static android.Manifest.permission.WRITE_SECURE_SETTINGS;
 import static android.app.compat.CompatChanges.isChangeEnabled;
+import static android.content.Context.BIND_AUTO_CREATE;
+import static android.content.Context.BIND_FOREGROUND_SERVICE;
+import static android.content.Context.BIND_INCLUDE_FOREGROUND_LOCATION_CAPABILITY;
+import static android.content.Context.BIND_NOT_FOREGROUND;
+import static android.content.Context.BIND_NOT_VISIBLE;
 import static android.content.pm.PackageManager.MATCH_DIRECT_BOOT_AWARE;
 import static android.content.pm.PackageManager.MATCH_SYSTEM_ONLY;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
@@ -253,6 +258,15 @@ public class LocationManagerService extends ILocationManager.Stub implements
     public static final boolean D = Log.isLoggable(TAG, Log.DEBUG);
 
     private static final String ATTRIBUTION_TAG = "LocationService";
+
+    /**
+     * Flags of the network location provider binding. While a request is active, the provider
+     * drops BIND_NOT_FOREGROUND, which runs it in the system's foreground state with the system's
+     * foreground location capability. While no request is active, it runs in the background.
+     */
+    private static final long NETWORK_PROVIDER_BIND_FLAGS = BIND_AUTO_CREATE | BIND_NOT_FOREGROUND
+            | BIND_NOT_VISIBLE | BIND_FOREGROUND_SERVICE
+            | BIND_INCLUDE_FOREGROUND_LOCATION_CAPABILITY;
 
     final Object mLock = new Object();
 
@@ -500,7 +514,10 @@ public class LocationManagerService extends ILocationManager.Stub implements
                 NETWORK_PROVIDER,
                 ACTION_NETWORK_PROVIDER,
                 com.android.internal.R.bool.config_enableNetworkLocationOverlay,
-                com.android.internal.R.string.config_networkLocationProviderPackageName);
+                com.android.internal.R.string.config_networkLocationProviderPackageName,
+                /*unstableFallbackEnabled=*/false,
+                NETWORK_PROVIDER_BIND_FLAGS,
+                /*foregroundWhileActive=*/true);
         if (networkProvider != null) {
             LocationProviderManager networkManager = new LocationProviderManager(mContext,
                     mInjector, NETWORK_PROVIDER, mPassiveManager);

@@ -71,6 +71,7 @@ public:
     // f is a functor of type void f(size_t start, size_t end);
     template <typename F>
     static void forFontRun(const minikin::Layout& layout, Paint* paint, F& f) {
+        float saveSize = paint->getSkFont().getSize();
         float saveSkewX = paint->getSkFont().getSkewX();
         bool savefakeBold = paint->getSkFont().isEmbolden();
         for (uint32_t runIdx = 0; runIdx < layout.getFontRunCount(); ++runIdx) {
@@ -82,6 +83,7 @@ public:
             SkFont* skfont = &paint->getSkFont();
             MinikinFontSkia::populateSkFont(skfont, font.get(), fakedFont.fakery);
             f(start, end);
+            skfont->setSize(saveSize);
             skfont->setSkewX(saveSkewX);
             skfont->setEmbolden(savefakeBold);
         }

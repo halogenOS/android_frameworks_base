@@ -31,23 +31,26 @@ import com.android.systemui.statusbar.phone.KeyguardIndicationTextView
 class KeyguardIndicationArea(context: Context, private val attrs: AttributeSet?) :
     LinearLayout(context, attrs) {
 
+    private val bottomRow = indicationBottomRow()
+
     init {
         setId(R.id.keyguard_indication_area)
         orientation = LinearLayout.VERTICAL
 
         addView(indicationTopRow(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(
-            indicationBottomRow(),
+            bottomRow,
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             },
         )
     }
 
-    var bottomGap = BottomGap(maximum = 0, rowsTopLimitInParent = null)
+    var bottomGap: BottomGap = BottomGap.Fixed(height = 0)
         set(value) {
             if (field != value) {
                 field = value
+                bottomRow.gravity = value.textGravity
                 requestLayout()
             }
         }
@@ -57,13 +60,28 @@ class KeyguardIndicationArea(context: Context, private val attrs: AttributeSet?)
         // The area ends at the bottom of its parent, so the height the parent offers is the y of
         // that bottom edge in the parent.
         val bottomInParent = MeasureSpec.getSize(heightMeasureSpec)
-        val rowsHeight = measuredHeight
+        val rows =
+            MeasuredRows(
+                height = measuredHeight,
+                textHeight = measuredHeight - bottomRowEmptyHeight(),
+            )
         setMeasuredDimension(
             measuredWidthAndState,
-            rowsHeight +
-                bottomGap.heightBelow(rowsHeight = rowsHeight, bottomInParent = bottomInParent),
+            rows.height + bottomGap.heightBelow(rows = rows, bottomInParent = bottomInParent),
         )
     }
+
+    /** Height of the bottom row that its minimum height adds to its text. */
+    private fun bottomRowEmptyHeight(): Int =
+        bottomRow.layout
+            ?.takeIf { bottomRow.visibility != View.GONE }
+            ?.let { textLayout ->
+                (bottomRow.measuredHeight -
+                        bottomRow.compoundPaddingTop -
+                        bottomRow.compoundPaddingBottom -
+                        textLayout.height)
+                    .coerceAtLeast(0)
+            } ?: 0
 
     override fun setAlpha(alpha: Float) {
         super.setAlpha(alpha)
@@ -105,11 +123,42 @@ class KeyguardIndicationArea(context: Context, private val attrs: AttributeSet?)
         }
     }
 
-    data class BottomGap(val maximum: Int, val rowsTopLimitInParent: Int?) {
-        fun heightBelow(rowsHeight: Int, bottomInParent: Int): Int =
-            rowsTopLimitInParent?.let {
-                (bottomInParent - it - rowsHeight).coerceIn(minOf(0, maximum), maximum)
-            } ?: maximum
+    /** Height of the measured rows, and the part of it taken by their text. */
+    data class MeasuredRows(val height: Int, val textHeight: Int)
+
+    sealed interface BottomGap {
+        /** Gravity of the text in the bottom row, which can be taller than its text. */
+        val textGravity: Int
+
+        fun heightBelow(rows: MeasuredRows, bottomInParent: Int): Int
+
+        data class Fixed(val height: Int) : BottomGap {
+            override val textGravity: Int = Gravity.CENTER
+
+            override fun heightBelow(rows: MeasuredRows, bottomInParent: Int): Int = height
+        }
+
+        /**
+         * The text sits at the top of the rows, so where the room below the limit is short, the
+         * empty part of the rows below the text runs past the bottom of the parent before the text
+         * moves above the limit.
+         */
+        data class RowsBelow(val maximum: Int, val rowsTopLimitInParent: Int) : BottomGap {
+            override val textGravity: Int = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+
+            override fun heightBelow(rows: MeasuredRows, bottomInParent: Int): Int =
+                (bottomInParent - rowsTopLimitInParent - rows.height).coerceIn(
+                    minOf(rows.textHeight - rows.height, maximum),
+                    maximum,
+                )
+        }
+
+        data class RowsAbove(val rowsBottomInParent: Int) : BottomGap {
+            override val textGravity: Int = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+
+            override fun heightBelow(rows: MeasuredRows, bottomInParent: Int): Int =
+                (bottomInParent - rowsBottomInParent).coerceAtLeast(0)
+        }
     }
 
     private fun Int.dp(): Int {

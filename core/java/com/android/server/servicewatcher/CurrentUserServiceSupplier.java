@@ -125,14 +125,14 @@ public final class CurrentUserServiceSupplier extends BroadcastReceiver implemen
         private final int mVersion;
         private final @Nullable Bundle mMetadata;
 
-        protected BoundServiceInfo(String action, ResolveInfo resolveInfo) {
+        protected BoundServiceInfo(String action, ResolveInfo resolveInfo, long flags) {
             this(action, parseUid(resolveInfo), resolveInfo.serviceInfo.getComponentName(),
-                    parseVersion(resolveInfo), resolveInfo.serviceInfo.metaData);
+                    parseVersion(resolveInfo), resolveInfo.serviceInfo.metaData, flags);
         }
 
         protected BoundServiceInfo(String action, int uid, ComponentName componentName, int version,
-                @Nullable Bundle metadata) {
-            super(action, uid, componentName);
+                @Nullable Bundle metadata, long flags) {
+            super(action, uid, componentName, flags);
 
             mVersion = version;
             mMetadata = metadata;
@@ -159,10 +159,23 @@ public final class CurrentUserServiceSupplier extends BroadcastReceiver implemen
      */
     public static CurrentUserServiceSupplier createFromConfig(Context context, String action,
             @BoolRes int enableOverlayResId, @StringRes int nonOverlayPackageResId) {
+        return createFromConfig(context, action, enableOverlayResId, nonOverlayPackageResId,
+                ServiceWatcher.BoundServiceInfo.DEFAULT_FLAGS);
+    }
+
+    /**
+     * Creates an instance using package details retrieved from config, whose services are bound
+     * with the given flags.
+     *
+     * @see #createFromConfig(Context, String, int, int)
+     */
+    public static CurrentUserServiceSupplier createFromConfig(Context context, String action,
+            @BoolRes int enableOverlayResId, @StringRes int nonOverlayPackageResId,
+            long bindFlags) {
         String explicitPackage = retrieveExplicitPackage(context, enableOverlayResId,
                 nonOverlayPackageResId);
         return CurrentUserServiceSupplier.create(context, action, explicitPackage,
-                /*callerPermission=*/null, /*servicePermission=*/null);
+                /*callerPermission=*/null, /*servicePermission=*/null, bindFlags);
     }
 
     /**
@@ -180,9 +193,21 @@ public final class CurrentUserServiceSupplier extends BroadcastReceiver implemen
     public static CurrentUserServiceSupplier create(Context context, String action,
             @Nullable String explicitPackage, @Nullable String callerPermission,
             @Nullable String servicePermission) {
+        return create(context, action, explicitPackage, callerPermission, servicePermission,
+                ServiceWatcher.BoundServiceInfo.DEFAULT_FLAGS);
+    }
+
+    /**
+     * Creates an instance like {@link #create(Context, String, String, String, String)} whose
+     * services are bound with the given flags.
+     */
+    public static CurrentUserServiceSupplier create(Context context, String action,
+            @Nullable String explicitPackage, @Nullable String callerPermission,
+            @Nullable String servicePermission, long bindFlags) {
         boolean matchSystemAppsOnly = true;
         return new CurrentUserServiceSupplier(context, action,
-                explicitPackage, callerPermission, servicePermission, matchSystemAppsOnly);
+                explicitPackage, callerPermission, servicePermission, matchSystemAppsOnly,
+                bindFlags);
     }
 
     /**
@@ -196,7 +221,8 @@ public final class CurrentUserServiceSupplier extends BroadcastReceiver implemen
             @Nullable String servicePermission) {
         boolean matchSystemAppsOnly = false;
         return new CurrentUserServiceSupplier(context, action,
-                explicitPackage, callerPermission, servicePermission, matchSystemAppsOnly);
+                explicitPackage, callerPermission, servicePermission, matchSystemAppsOnly,
+                ServiceWatcher.BoundServiceInfo.DEFAULT_FLAGS);
     }
 
     private static @Nullable String retrieveExplicitPackage(Context context,
@@ -231,13 +257,14 @@ public final class CurrentUserServiceSupplier extends BroadcastReceiver implemen
     private final @Nullable String mServicePermission;
     // whether to use MATCH_SYSTEM_ONLY in queries
     private final boolean mMatchSystemAppsOnly;
+    private final long mBindFlags;
 
     private volatile ServiceChangedListener mListener;
     private @Nullable String mUnstableService;
 
     private CurrentUserServiceSupplier(Context context, String action,
             @Nullable String explicitPackage, @Nullable String callerPermission,
-            @Nullable String servicePermission, boolean matchSystemAppsOnly) {
+            @Nullable String servicePermission, boolean matchSystemAppsOnly, long bindFlags) {
         mContext = context;
         mActivityManager = Objects.requireNonNull(
                 LocalServices.getService(ActivityManagerInternal.class));
@@ -250,6 +277,7 @@ public final class CurrentUserServiceSupplier extends BroadcastReceiver implemen
         mCallerPermission = callerPermission;
         mServicePermission = servicePermission;
         mMatchSystemAppsOnly = matchSystemAppsOnly;
+        mBindFlags = bindFlags;
     }
 
     @Override
@@ -320,7 +348,8 @@ public final class CurrentUserServiceSupplier extends BroadcastReceiver implemen
                 }
             }
 
-            BoundServiceInfo serviceInfo = new BoundServiceInfo(mIntent.getAction(), resolveInfo);
+            BoundServiceInfo serviceInfo = new BoundServiceInfo(mIntent.getAction(), resolveInfo,
+                    mBindFlags);
 
             if (mServicePermission != null) {
                 if (mContext.checkPermission(mServicePermission, Process.INVALID_PID,

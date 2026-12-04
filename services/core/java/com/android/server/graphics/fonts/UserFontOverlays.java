@@ -6,35 +6,42 @@
 package com.android.server.graphics.fonts;
 
 import android.annotation.NonNull;
-import android.annotation.Nullable;
 import android.app.ActivityManagerInternal;
 import android.content.ContentResolver;
 import android.content.om.FabricatedOverlay;
 import android.content.om.OverlayIdentifier;
 import android.content.om.OverlayManagerTransaction;
 import android.content.pm.UserInfo;
+import android.content.res.Resources;
 import android.database.ContentObserver;
 import android.net.Uri;
-import android.os.Binder;
 import android.os.Handler;
 import android.os.UserHandle;
-import android.provider.Settings;
 import android.util.Slog;
 import android.util.TypedValue;
 
 import com.android.internal.util.Preconditions;
+import com.android.server.fontselection.EarlierReleaseFontChoices;
+import com.android.server.fontselection.FontUseCaseResources;
+import com.android.server.fontselection.StoredFontSelection;
 import com.android.server.om.OverlayManagerInternal;
 import com.android.server.pm.UserManagerInternal;
 
 import java.util.Collection;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
+import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
+import custom.graphics.fonts.FontSelection;
+import custom.graphics.fonts.FontUseCase;
+
 /**
- * Builds the font overlay for each user from {@link Settings.Secure#CUSTOM_FONT_FAMILY}. A user
- * whose picked font family is not installed gets the default font, and the setting is left as it
- * is, so the pick applies again once the family is installed again.
+ * Builds the font overlay for each user from the user's font selection and the default font
+ * family of each use case, through {@link FontUseCaseResources#resolveOverlayFamilies}.
  *
  * <p>Every overlay build runs on one handler, so builds commit in the order they were requested.
  */
@@ -43,77 +50,18 @@ final class UserFontOverlays {
 
     private static final String CUSTOM_FONT_OVERLAY_PACKAGE = "android";
     private static final String CUSTOM_FONT_OVERLAY_NAME_PREFIX = "custom_font_family_u";
-    private static final String[] CUSTOM_FONT_OVERLAY_RESOURCES = {
-            // Legacy config_* entries — styles reference these directly via
-            // @*android:string/config_... rather than passing a hardcoded name
-            // to Typeface.create, so they bypass the alias resolver.
-            "android:string/config_bodyFontFamily",
-            "android:string/config_bodyFontFamilyMedium",
-            "android:string/config_headlineFontFamily",
-            "android:string/config_headlineFontFamilyMedium",
-            "android:string/config_regularFontFamily",
-            "android:string/config_lightFontFamily",
-            "android:string/config_clockFontFamily",
-            // Alias resources — cover hardcoded fontFamily names that flow
-            // through Typeface.create(String, ...) and FontFamilyResolver.
-            // Sans-serif variants
-            "android:string/config_fontFamilyAlias_sans_serif",
-            "android:string/config_fontFamilyAlias_sans_serif_medium",
-            "android:string/config_fontFamilyAlias_sans_serif_light",
-            "android:string/config_fontFamilyAlias_sans_serif_thin",
-            "android:string/config_fontFamilyAlias_sans_serif_black",
-            "android:string/config_fontFamilyAlias_sans_serif_regular",
-            "android:string/config_fontFamilyAlias_sans_serif_condensed",
-            "android:string/config_fontFamilyAlias_sans_serif_condensed_medium",
-            "android:string/config_fontFamilyAlias_sans_serif_condensed_light",
-            // GMS / Pixel / Roboto
-            "android:string/config_fontFamilyAlias_google_sans",
-            "android:string/config_fontFamilyAlias_google_sans_clock",
-            "android:string/config_fontFamilyAlias_google_sans_flex",
-            "android:string/config_fontFamilyAlias_google_sans_medium",
-            "android:string/config_fontFamilyAlias_google_sans_text",
-            "android:string/config_fontFamilyAlias_google_sans_text_medium",
-            "android:string/config_fontFamilyAlias_roboto_regular",
-            "android:string/config_fontFamilyAlias_font_family_flex_device_default",
-            // Variable-axis: display
-            "android:string/config_fontFamilyAlias_variable_display_large",
-            "android:string/config_fontFamilyAlias_variable_display_large_emphasized",
-            "android:string/config_fontFamilyAlias_variable_display_medium",
-            "android:string/config_fontFamilyAlias_variable_display_medium_emphasized",
-            "android:string/config_fontFamilyAlias_variable_display_small",
-            "android:string/config_fontFamilyAlias_variable_display_small_emphasized",
-            // Variable-axis: headline
-            "android:string/config_fontFamilyAlias_variable_headline_large",
-            "android:string/config_fontFamilyAlias_variable_headline_large_emphasized",
-            "android:string/config_fontFamilyAlias_variable_headline_medium",
-            "android:string/config_fontFamilyAlias_variable_headline_medium_emphasized",
-            "android:string/config_fontFamilyAlias_variable_headline_small",
-            "android:string/config_fontFamilyAlias_variable_headline_small_emphasized",
-            // Variable-axis: title
-            "android:string/config_fontFamilyAlias_variable_title_large",
-            "android:string/config_fontFamilyAlias_variable_title_large_emphasized",
-            "android:string/config_fontFamilyAlias_variable_title_medium",
-            "android:string/config_fontFamilyAlias_variable_title_medium_emphasized",
-            "android:string/config_fontFamilyAlias_variable_title_small",
-            "android:string/config_fontFamilyAlias_variable_title_small_emphasized",
-            // Variable-axis: label
-            "android:string/config_fontFamilyAlias_variable_label_large",
-            "android:string/config_fontFamilyAlias_variable_label_large_emphasized",
-            "android:string/config_fontFamilyAlias_variable_label_medium",
-            "android:string/config_fontFamilyAlias_variable_label_medium_emphasized",
-            "android:string/config_fontFamilyAlias_variable_label_small",
-            "android:string/config_fontFamilyAlias_variable_label_small_emphasized",
-            // Variable-axis: body
-            "android:string/config_fontFamilyAlias_variable_body_large",
-            "android:string/config_fontFamilyAlias_variable_body_large_emphasized",
-            "android:string/config_fontFamilyAlias_variable_body_medium",
-            "android:string/config_fontFamilyAlias_variable_body_medium_emphasized",
-            "android:string/config_fontFamilyAlias_variable_body_small",
-            "android:string/config_fontFamilyAlias_variable_body_small_emphasized",
-    };
+    /**
+     * The overlays of the release before the font selection. That release named them
+     * {@link #CUSTOM_FONT_OVERLAY_NAME_PREFIX} first, which every rebuild here replaces.
+     */
+    private static final String EARLIER_RELEASE_OVERLAY_NAME_PREFIX = "font_family_u";
 
     @NonNull
     private final ContentResolver mContentResolver;
+    @NonNull
+    private final Resources mResources;
+    @NonNull
+    private final StoredFontSelection mStoredFontSelection;
     @NonNull
     private final Handler mHandler;
     @NonNull
@@ -123,89 +71,124 @@ final class UserFontOverlays {
     @NonNull
     private final UserManagerInternal mUserManager;
     @NonNull
-    private final Predicate<String> mIsFontFamilyInstalled;
-    /** Supplies the font family of the default font, or {@code null} for the stock font. */
+    private final IntFunction<FontSelection> mReadSelection;
     @NonNull
-    private final Supplier<String> mDefaultFontFamily;
+    private final Supplier<Map<FontUseCase.Kind, String>> mDefaultFamilies;
 
-    UserFontOverlays(@NonNull ContentResolver contentResolver, @NonNull Handler handler,
+    UserFontOverlays(@NonNull ContentResolver contentResolver, @NonNull Resources resources,
+            @NonNull StoredFontSelection storedFontSelection, @NonNull Handler handler,
             @NonNull OverlayManagerInternal overlayManager,
             @NonNull ActivityManagerInternal activityManager,
             @NonNull UserManagerInternal userManager,
-            @NonNull Predicate<String> isFontFamilyInstalled,
-            @NonNull Supplier<String> defaultFontFamily) {
+            @NonNull IntFunction<FontSelection> readSelection,
+            @NonNull Supplier<Map<FontUseCase.Kind, String>> defaultFamilies) {
         mContentResolver = contentResolver;
+        mResources = resources;
+        mStoredFontSelection = storedFontSelection;
         mHandler = handler;
         mOverlayManager = Objects.requireNonNull(overlayManager);
         mActivityManager = Objects.requireNonNull(activityManager);
         mUserManager = Objects.requireNonNull(userManager);
-        mIsFontFamilyInstalled = isFontFamilyInstalled;
-        mDefaultFontFamily = defaultFontFamily;
+        mReadSelection = readSelection;
+        mDefaultFamilies = defaultFamilies;
     }
 
-    /** Rebuilds the overlay of a user on every change to the pick, and removes it with the user. */
+    /**
+     * Rebuilds the overlay of a user on every change to the selection, moves the setting of earlier
+     * builds into the selection whenever a restore writes it, and removes the overlay with the
+     * user.
+     */
     void start() {
-        mContentResolver.registerContentObserver(
-                Settings.Secure.getUriFor(Settings.Secure.CUSTOM_FONT_FAMILY),
-                false /* notifyForDescendants */,
-                new ContentObserver(mHandler) {
-                    @Override
-                    public void onChange(boolean selfChange, @NonNull Collection<Uri> uris,
-                            int flags, int userId) {
-                        applyFont(userId);
-                    }
-                },
-                UserHandle.USER_ALL);
+        observe(StoredFontSelection.SELECTION_URI, this::applyFont);
+        observe(StoredFontSelection.SINGLE_FONT_URI, this::moveSingleFontSetting);
         mUserManager.addUserLifecycleListener(new UserManagerInternal.UserLifecycleListener() {
             @Override
             public void onUserRemoved(UserInfo user) {
-                mHandler.post(() -> commitFontOverlay(null /* familyName */, user.id));
+                post(() -> commitFontOverlay(Map.of(), user.id));
             }
         });
     }
 
     /** Builds the overlay of a user that starts. */
     void applyFontForUser(int userId) {
-        mHandler.post(() -> applyFont(userId));
+        post(() -> moveSingleFontSettingAndApplyFont(userId));
+    }
+
+    /**
+     * Moves the font choices of the release before the font selection into it and removes the
+     * overlays of that release, then runs {@code deleteChoices} unless a choice failed to move. A
+     * moved choice rebuilds the overlay through the observer of the selection.
+     */
+    void moveEarlierReleaseChoices(@NonNull EarlierReleaseFontChoices choices,
+            @NonNull Predicate<String> isInstalled,
+            @NonNull Function<String, String> replacementOf, @NonNull Runnable deleteChoices) {
+        post(() -> {
+            if (choices.moveInto(mStoredFontSelection, mUserManager.getUserIds(), isInstalled,
+                    replacementOf, this::removeEarlierReleaseOverlay)) {
+                deleteChoices.run();
+            }
+        });
     }
 
     /** Builds the overlay of every started user, after the installed font families changed. */
     void applyFontForStartedUsers() {
-        mHandler.post(() -> {
+        post(() -> {
             for (int userId : mActivityManager.getStartedUserIds()) {
                 applyFont(userId);
             }
         });
     }
 
-    /** The font family the user picked, or {@code null} when it is not installed or unset. */
-    @Nullable
-    String getInstalledPick(int userId) {
-        final String picked = Binder.withCleanCallingIdentity(() -> Settings.Secure
-                .getStringForUser(mContentResolver, Settings.Secure.CUSTOM_FONT_FAMILY, userId));
-        return picked != null && mIsFontFamilyInstalled.test(picked) ? picked : null;
+    private void observe(@NonNull Uri uri, @NonNull IntConsumer handleChange) {
+        mContentResolver.registerContentObserver(uri, false /* notifyForDescendants */,
+                new ContentObserver(mHandler) {
+                    @Override
+                    public void onChange(boolean selfChange, @NonNull Collection<Uri> uris,
+                            int flags, int userId) {
+                        handleChange.accept(userId);
+                    }
+                },
+                UserHandle.USER_ALL);
     }
 
-    /** Saves the pick of a user, {@code null} for the default font. Returns whether it saved. */
-    boolean savePick(int userId, @Nullable String familyName) {
-        return Binder.withCleanCallingIdentity(() -> Settings.Secure.putStringForUser(
-                mContentResolver, Settings.Secure.CUSTOM_FONT_FAMILY, familyName, userId));
+    private void post(@NonNull Runnable updateOverlays) {
+        if (!mHandler.post(updateOverlays)) {
+            Slog.e(TAG, "Leaving the font overlays as they are, as the thread that builds them"
+                    + " has quit");
+        }
+    }
+
+    /**
+     * Moves the setting of earlier builds into the selection. Its write rebuilds the overlay
+     * through the observer of the selection.
+     */
+    private void moveSingleFontSetting(int userId) {
+        Preconditions.checkState(mHandler.getLooper().isCurrentThread());
+        mStoredFontSelection.moveSingleFontSetting(userId);
+    }
+
+    private void moveSingleFontSettingAndApplyFont(int userId) {
+        moveSingleFontSetting(userId);
+        applyFont(userId);
     }
 
     private void applyFont(int userId) {
-        final String installedPick = getInstalledPick(userId);
-        commitFontOverlay(installedPick != null ? installedPick : mDefaultFontFamily.get(), userId);
+        commitFontOverlay(FontUseCaseResources.resolveOverlayFamilies(
+                mResources, mReadSelection.apply(userId), mDefaultFamilies.get()), userId);
     }
 
-    /** Applies {@code familyName} through a fabricated overlay, or removes it when {@code null}. */
-    private void commitFontOverlay(@Nullable String familyName, int userId) {
+    /**
+     * Sets each resource of {@code familyByResource} to its font family through a fabricated
+     * overlay, or removes the overlay when there is none.
+     */
+    private void commitFontOverlay(@NonNull Map<String, String> familyByResource, int userId) {
         Preconditions.checkState(mHandler.getLooper().isCurrentThread());
         // One fabricated overlay per user — name embeds the user id so overlays do not collide.
         final String overlayName = CUSTOM_FONT_OVERLAY_NAME_PREFIX + userId;
         final OverlayIdentifier id = new OverlayIdentifier(
                 CUSTOM_FONT_OVERLAY_PACKAGE, overlayName);
 
-        if (familyName == null) {
+        if (familyByResource.isEmpty()) {
             commit(new OverlayManagerTransaction.Builder()
                     .unregisterFabricatedOverlay(id)
                     .build(), userId);
@@ -215,13 +198,19 @@ final class UserFontOverlays {
         final FabricatedOverlay overlay = new FabricatedOverlay(
                 overlayName, CUSTOM_FONT_OVERLAY_PACKAGE);
         overlay.setOwningPackage(CUSTOM_FONT_OVERLAY_PACKAGE);
-        for (String resName : CUSTOM_FONT_OVERLAY_RESOURCES) {
-            overlay.setResourceValue(resName, TypedValue.TYPE_STRING, familyName,
-                    null /* configuration */);
-        }
+        familyByResource.forEach((resName, familyName) -> overlay.setResourceValue(
+                resName, TypedValue.TYPE_STRING, familyName, null /* configuration */));
         commit(new OverlayManagerTransaction.Builder()
                 .registerFabricatedOverlay(overlay)
                 .setEnabled(id, true, userId)
+                .build(), userId);
+    }
+
+    private void removeEarlierReleaseOverlay(int userId) {
+        Preconditions.checkState(mHandler.getLooper().isCurrentThread());
+        commit(new OverlayManagerTransaction.Builder()
+                .unregisterFabricatedOverlay(new OverlayIdentifier(CUSTOM_FONT_OVERLAY_PACKAGE,
+                        EARLIER_RELEASE_OVERLAY_NAME_PREFIX + userId))
                 .build(), userId);
     }
 

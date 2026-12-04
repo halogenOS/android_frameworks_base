@@ -21,6 +21,7 @@ import com.android.bluetooth.audioquality.aidl.AudioQualityLevel
 import com.android.internal.logging.MetricsLogger
 import com.android.settingslib.bluetooth.LocalBluetoothManager
 import com.android.settingslib.bluetooth.audioquality.AudioQualityServiceClient
+import com.android.settingslib.bluetooth.audioquality.AudioQualityWithReading
 import com.android.settingslib.bluetooth.audioquality.currentLevelIndex
 import com.android.settingslib.bluetooth.audioquality.formatSummary
 import com.android.settingslib.bluetooth.audioquality.hasUserSetting
@@ -86,7 +87,10 @@ constructor(
         const val TILE_SPEC = "audio_quality"
     }
 
-    /** The active A2DP headset with its quality, or null unless an A2DP headset is active. */
+    /**
+     * The active A2DP headset with the quality and the LDAC reading reported for it, or null unless
+     * an A2DP headset is active.
+     */
     @Volatile private var activeHeadset: ActiveHeadset? = null
 
     init {
@@ -103,9 +107,12 @@ constructor(
                         .map { localBluetoothManager?.profileManager?.a2dpProfile?.activeDevice }
                         .distinctUntilChanged()
                         .flatMapLatest { device ->
-                            device?.let {
-                                audioQualityClient.qualityFlow(it).map { quality ->
-                                    ActiveHeadset(it, quality?.takeIf(AudioQuality::isConnected))
+                            device?.let { headset ->
+                                audioQualityClient.qualityWithReadingFlow(headset).map { reported ->
+                                    ActiveHeadset(
+                                        headset,
+                                        reported?.takeIf { it.quality.isConnected },
+                                    )
                                 }
                             } ?: flowOf(null)
                         }
@@ -129,7 +136,7 @@ constructor(
 
     override fun handleClick(expandable: Expandable?) {
         val headset = activeHeadset ?: return
-        val quality = headset.quality ?: return
+        val quality = headset.qualityWithReading?.quality ?: return
         if (quality.ldac != null) {
             handleLongClick(expandable)
         } else {
@@ -147,21 +154,28 @@ constructor(
     override fun getMetricsCategory() = MetricsLogger.VIEW_UNKNOWN
 
     override fun handleUpdateState(state: State, arg: Any?) {
-        val quality = activeHeadset?.quality
+        val qualityWithReading = activeHeadset?.qualityWithReading
+        val quality = qualityWithReading?.quality
         state.icon = maybeLoadResourceIcon(quality?.levelIconRes ?: R.drawable.ic_qs_audio_quality)
         state.label = tileLabel
         state.contentDescription = state.label
         state.state =
             if (quality?.hasUserSetting == true) Tile.STATE_ACTIVE else Tile.STATE_UNAVAILABLE
         state.secondaryLabel =
-            quality?.formatSummary(mContext)
+            qualityWithReading?.formatSummary(mContext)
                 ?: mContext.getString(R.string.quick_settings_audio_quality_no_headset)
         state.stateDescription = state.secondaryLabel
     }
 }
 
-/** The active A2DP headset, with the quality reported for it once it has an A2DP codec status. */
-private data class ActiveHeadset(val device: BluetoothDevice, val quality: AudioQuality?)
+/**
+ * The active A2DP headset, with the quality and the LDAC reading reported for it once it has an
+ * A2DP codec status.
+ */
+private data class ActiveHeadset(
+    val device: BluetoothDevice,
+    val qualityWithReading: AudioQualityWithReading?,
+)
 
 /**
  * The level after the current one, and the first level after the last one. While the setting of the

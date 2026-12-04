@@ -1927,9 +1927,7 @@ public class OomAdjusterImpl extends OomAdjuster {
         capability |= getAudioCapabilitiesFromClient(client);
 
         if (cr.notHasFlag(Context.BIND_WAIVE_PRIORITY)) {
-            if (cr.hasFlag(Context.BIND_INCLUDE_CAPABILITIES)) {
-                capability |= client.getCurCapability();
-            }
+            capability |= cr.getIncludedCapabilities(client.getCurCapability());
 
             // If an app has network capability by default
             // (by having procstate <= BFGS), then the apps it binds to will get
@@ -2120,12 +2118,7 @@ public class OomAdjusterImpl extends OomAdjuster {
                     final boolean enabled = client.getCachedCompatChange(
                             CACHED_COMPAT_CHANGE_PROCESS_CAPABILITY);
                     if (enabled) {
-                        if (cr.hasFlag(Context.BIND_INCLUDE_CAPABILITIES)) {
-                            // TOP process passes all capabilities to the service.
-                            capability |= client.getCurCapability();
-                        } else {
-                            // TOP process passes no capability to the service.
-                        }
+                        capability |= cr.getIncludedCapabilities(client.getCurCapability());
                     } else {
                         // TOP process passes all capabilities to the service.
                         capability |= client.getCurCapability();

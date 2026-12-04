@@ -32,6 +32,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
+import android.os.PowerExemptionManager;
 import android.os.SystemClock;
 import android.os.UserHandle;
 import android.os.UserManager;
@@ -69,6 +70,9 @@ import java.util.Set;
  * Code-sharing would require extracting {@link
  * android.content.pm.RegisteredServicesCache#parseServiceAttributes(android.content.res.Resources,
  * String, android.util.AttributeSet)} into an interface, which didn't seem worth it.
+ *
+ * The caller must hold {@link android.Manifest.permission#CHANGE_DEVICE_IDLE_TEMP_WHITELIST} to
+ * load the status of the injected settings.
  */
 public class SettingsInjector {
     static final String TAG = "SettingsInjector";
@@ -517,6 +521,15 @@ public class SettingsInjector {
             } else {
                 startMillis = 0;
             }
+
+            // The app providing the setting may be idle in the background, where its services may
+            // not be started. The user is looking at the setting, so let the app run for as long
+            // as the status is awaited.
+            mContext.createContextAsUser(setting.mUserHandle, /* flags */ 0)
+                    .getSystemService(PowerExemptionManager.class)
+                    .addToTemporaryAllowList(setting.packageName,
+                            PowerExemptionManager.REASON_OTHER, "injected setting status",
+                            INJECTED_STATUS_UPDATE_TIMEOUT_MILLIS);
 
             // Start the service, making sure that this is attributed to the user associated with
             // the setting rather than the system user.
