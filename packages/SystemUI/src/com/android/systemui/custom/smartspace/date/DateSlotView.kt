@@ -14,7 +14,9 @@ import android.text.TextUtils
 import android.util.Log
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
@@ -95,8 +97,17 @@ internal class DateSlotView(
             compoundDrawablePadding = resources.getDimensionPixelSize(R.dimen.widget_icon_padding)
         }
     // Holds the date or the view of the clock face. It is the first child, because SystemUI adds
-    // the weather view after it.
-    private val content = FrameLayout(context).apply { addView(dateText) }
+    // the weather view after it. Default children to WRAP_CONTENT so TextView.checkForRelayout()
+    // requests a layout pass instead of ellipsizing into the old width when the date grows wider.
+    private val content =
+        object : FrameLayout(context) {
+                override fun generateDefaultLayoutParams(): LayoutParams =
+                    LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    )
+            }
+            .apply { addView(dateText) }
     private val clocks = MutableStateFlow(lockscreenClock)
     private var clockOfContent: ClockController? = null
     private var faceView: View? = null
@@ -112,8 +123,20 @@ internal class DateSlotView(
                 val gap = resources.getDimensionPixelSize(R.dimen.widget_horizontal_padding)
                 setSize(gap, gap)
             }
-        addView(content)
-        addView(alarmText)
+        addView(
+            content,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        addView(
+            alarmText,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
 
         repeatWhenAttached {
             repeatOnLifecycle(Lifecycle.State.CREATED) {
