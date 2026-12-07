@@ -124,6 +124,16 @@ class AudioQualityServiceClient(private val context: Context, private val scope:
         callService("setLevel") { it.setLevel(device, level, context.attributionSource) }
 
     /**
+     * Makes [choice] for [device]. The Bluetooth stack stores it for the headset and applies it on
+     * every connection. The screens show the choice reported by the stack, so after a failure they
+     * still show the choice made before.
+     */
+    fun setCodec(device: BluetoothDevice, choice: CodecChoice) =
+        callService("setCodec") {
+            it.setCodec(device, choice.toChosenCodec(), context.attributionSource)
+        }
+
+    /**
      * Sets the LDAC bitrate of [device] to [bitrate], and returns the BluetoothStatusCodes value
      * from the service. A software encoder that runs for [device] applies the bitrate to the
      * packets it sends from the next one on, hardware offload applies it when the next stream
@@ -319,3 +329,10 @@ private fun <T> IAudioQuality.remoteFlow(
         }
     }
 }
+
+/** The chosen codec that [IAudioQuality.setCodec] expects for this choice: null for Automatic. */
+private fun CodecChoice.toChosenCodec(): BluetoothCodecType? =
+    when (this) {
+        CodecChoice.Automatic -> null
+        is CodecChoice.Codec -> codecType
+    }
