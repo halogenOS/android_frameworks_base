@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-package com.android.charging
+package custom.health.charging.connected
 
 import com.google.common.truth.Truth.assertThat
 import custom.health.charging.ChargeLimitMode

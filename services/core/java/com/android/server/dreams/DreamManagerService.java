@@ -81,8 +81,6 @@ import android.util.Slog;
 import android.util.SparseArray;
 import android.view.Display;
 
-import com.android.charging.ChargerKind;
-import com.android.charging.ConnectedCharger;
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
@@ -93,13 +91,15 @@ import com.android.internal.util.DumpUtils;
 import com.android.server.FgThread;
 import com.android.server.LocalServices;
 import com.android.server.SystemService;
-import com.android.server.charging.ChargeLimitStateReader;
 import com.android.server.input.InputManagerInternal;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.wm.ActivityInterceptorCallback;
 import com.android.server.wm.ActivityTaskManagerInternal;
 
 import custom.health.charging.ChargeLimitState;
+import custom.health.charging.connected.ChargeLimitStateReader;
+import custom.health.charging.connected.ChargerKind;
+import custom.health.charging.connected.ConnectedCharger;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;

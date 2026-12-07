@@ -4,9 +4,9 @@
     SPDX-License-Identifier: Apache-2.0
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.android.charging.tests">
+    package="custom.health.charging.connected.tests">
 
     <instrumentation
         android:name="androidx.test.runner.AndroidJUnitRunner"
-        android:targetPackage="com.android.charging.tests" />
+        android:targetPackage="custom.health.charging.connected.tests" />
 </manifest>

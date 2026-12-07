@@ -16,11 +16,11 @@
 
 package com.android.systemui.statusbar.pipeline.battery.domain.interactor
 
-import com.android.charging.chargerCountsAsConnected
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.statusbar.pipeline.battery.data.repository.BatteryRepository
 import com.android.systemui.statusbar.pipeline.battery.data.repository.ChargerMode
 import com.android.systemui.statusbar.pipeline.battery.data.repository.ChargerModeRepository
+import custom.health.charging.connected.chargerCountsAsConnected
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine

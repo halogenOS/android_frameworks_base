@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-package com.android.server.charging;
+package custom.health.charging.connected;
 
 import android.annotation.Nullable;
 import android.os.RemoteException;

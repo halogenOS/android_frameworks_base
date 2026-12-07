@@ -5,7 +5,6 @@
 
 package com.android.systemui.statusbar.pipeline.battery.data.repository
 
-import com.android.charging.pausesCharger
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
@@ -13,6 +12,7 @@ import custom.health.charging.ChargeLimitMode
 import custom.health.charging.ChargeLimitState
 import custom.health.charging.IChargeLimitStateCollector
 import custom.health.charging.IChargingControlManager
+import custom.health.charging.connected.pausesCharger
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope

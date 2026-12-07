@@ -128,8 +128,6 @@ import android.view.Display;
 import android.view.DisplayInfo;
 import android.view.KeyEvent;
 
-import com.android.charging.ChargerKind;
-import com.android.charging.ConnectedCharger;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.SystemServerLock;
 import com.android.internal.annotations.VisibleForTesting;
@@ -148,7 +146,6 @@ import com.android.server.SystemService;
 import com.android.server.UiThread;
 import com.android.server.Watchdog;
 import com.android.server.am.BatteryStatsService;
-import com.android.server.charging.ChargeLimitStateReader;
 import com.android.server.display.DisplayGroup;
 import com.android.server.display.feature.DeviceConfigParameterProvider;
 import com.android.server.lights.LightsManager;
@@ -165,6 +162,9 @@ import com.android.server.wm.WindowManagerInternal;
 import dalvik.annotation.optimization.NeverCompile;
 
 import custom.health.charging.ChargeLimitState;
+import custom.health.charging.connected.ChargeLimitStateReader;
+import custom.health.charging.connected.ChargerKind;
+import custom.health.charging.connected.ConnectedCharger;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
