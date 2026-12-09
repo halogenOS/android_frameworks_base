@@ -17,8 +17,12 @@
 
 package com.android.systemui.keyguard.ui.view.layout.sections
 
+import android.graphics.Insets
+import android.testing.ViewUtils
+import android.text.TextUtils
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.TextView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
@@ -32,11 +36,13 @@ import com.android.systemui.keyguard.ui.view.KeyguardIndicationArea
 import com.android.systemui.keyguard.ui.viewmodel.DeviceEntryIconViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardIndicationAreaViewModel
 import com.android.systemui.res.R
+import com.android.systemui.runOnMainThreadAndWaitForIdleSync
 import com.android.systemui.shared.customization.data.SensorLocation
 import com.android.systemui.statusbar.KeyguardIndicationController
 import com.android.systemui.util.mockito.whenever
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +61,8 @@ class DefaultIndicationAreaSectionTest : SysuiTestCase() {
     private val isAboveUdfps = MutableStateFlow(false)
 
     private lateinit var underTest: DefaultIndicationAreaSection
+
+    private lateinit var area: KeyguardIndicationArea
 
     @Before
     fun setup() {
@@ -219,6 +227,141 @@ class DefaultIndicationAreaSectionTest : SysuiTestCase() {
         assertThat(twoLines.bottom).isLessThan(sensorTop)
     }
 
+    @Test
+    fun belowChosen_roomForOneLineAboveNavigationBar_lockScreenTextScrollsOnOneLine() {
+        val sensorBottom = sensorBottomWithTextRoom(lines = ONE_AND_A_HALF_LINES)
+
+        val rows = layOutLockScreenText(text = LONG_TEXT)
+
+        assertThat(lockScreenRow().isScrollingOnOneLine()).isTrue()
+        assertThat(lockScreenRow().isSelected).isTrue()
+        assertThat(rows.textTop).isAtLeast(sensorBottom + udfpsMargin())
+        assertThat(rows.textBottom).isAtMost(PARENT_HEIGHT - NAVIGATION_BAR_HEIGHT)
+    }
+
+    @Test
+    fun belowChosen_scrollingLockScreenText_notSelectedForAccessibility() {
+        sensorBottomWithTextRoom(lines = ONE_AND_A_HALF_LINES)
+
+        layOutLockScreenText(text = LONG_TEXT)
+
+        assertThat(lockScreenRow().isSelected).isTrue()
+        assertThat(lockScreenRow().createAccessibilityNodeInfo().isSelected).isFalse()
+    }
+
+    @Test
+    fun belowChosen_roomChanges_sameLockScreenTextSwitchesLinesKeepingMinimumHeight() {
+        val shortRoomSensorBottom = sensorBottomWithTextRoom(lines = ONE_AND_A_HALF_LINES)
+        val shortRoomSensor =
+            SensorLocation(CENTER_X, shortRoomSensorBottom - SENSOR_RADIUS, SENSOR_RADIUS)
+        layOutLockScreenText(text = LONG_TEXT)
+        val row = lockScreenRow()
+
+        assertThat(row.isScrollingOnOneLine()).isTrue()
+        assertThat(row.hasMinimumHeight()).isTrue()
+
+        placeUdfps(SensorLocation(CENTER_X, PARENT_HEIGHT / 2, SENSOR_RADIUS))
+        layOutAgain(row = Row.LockScreen)
+
+        assertThat(row.isWrappingOntoTwoLines()).isTrue()
+        assertThat(row.isSelected).isFalse()
+        assertThat(row.lineCount).isEqualTo(2)
+        assertThat(row.hasMinimumHeight()).isTrue()
+
+        placeUdfps(shortRoomSensor)
+        layOutAgain(row = Row.LockScreen)
+
+        assertThat(row.isScrollingOnOneLine()).isTrue()
+        assertThat(row.isSelected).isTrue()
+        assertThat(row.hasMinimumHeight()).isTrue()
+    }
+
+    @Test
+    fun addedToAttachedParent_noRoomForText_lockScreenTextEndsAtWindowNavigationBarTop() {
+        placeUdfps(
+            SensorLocation(CENTER_X, PARENT_HEIGHT - udfpsMargin() - SENSOR_RADIUS, SENSOR_RADIUS)
+        )
+        val constraintLayout = ConstraintLayout(context, null)
+        runOnMainThreadAndWaitForIdleSync { ViewUtils.attachView(constraintLayout) }
+        try {
+            val (navigationBarHeight, rows) =
+                runOnMainThreadAndWaitForIdleSync {
+                    addArea(constraintLayout)
+                    val windowInsets = checkNotNull(area.rootWindowInsets)
+                    windowInsets.getInsets(WindowInsets.Type.navigationBars()).bottom to
+                        showAndLayOut(text = "first line", row = Row.LockScreen)
+                }
+            assumeTrue(navigationBarHeight > 0)
+
+            assertThat(rows.textBottom).isEqualTo(PARENT_HEIGHT - navigationBarHeight)
+        } finally {
+            runOnMainThreadAndWaitForIdleSync { ViewUtils.detachView(constraintLayout) }
+        }
+    }
+
+    @Test
+    fun belowChosen_noRoomForTextAboveNavigationBar_lockScreenTextEndsAtNavigationBarTop() {
+        sensorBottomWithTextRoom(lines = HALF_LINE)
+
+        val rows = layOutLockScreenText(text = "first line")
+
+        assertThat(rows.textBottom).isEqualTo(PARENT_HEIGHT - NAVIGATION_BAR_HEIGHT)
+    }
+
+    @Test
+    fun belowChosen_roomForTwoLinesAboveNavigationBar_lockScreenTextWrapsOntoTwoLines() {
+        placeUdfps(SensorLocation(CENTER_X, PARENT_HEIGHT / 2, SENSOR_RADIUS))
+
+        layOutLockScreenText(text = LONG_TEXT)
+
+        assertThat(lockScreenRow().isWrappingOntoTwoLines()).isTrue()
+        assertThat(lockScreenRow().isSelected).isFalse()
+    }
+
+    @Test
+    fun aboveChosen_lockScreenTextWrapsOntoTwoLines() {
+        val sensorTop = PARENT_HEIGHT - NAVIGATION_BAR_HEIGHT - udfpsMargin()
+        placeUdfps(SensorLocation(CENTER_X, sensorTop + SENSOR_RADIUS, SENSOR_RADIUS))
+        isAboveUdfps.value = true
+
+        layOutLockScreenText(text = LONG_TEXT)
+
+        assertThat(lockScreenRow().isWrappingOntoTwoLines()).isTrue()
+        assertThat(lockScreenRow().isSelected).isFalse()
+    }
+
+    private fun sensorBottomWithTextRoom(lines: Float): Int {
+        val oneLine = layOutLockScreenText(text = "first line").textHeight
+        val textRoom = oneLine + ((lines - 1) * lockScreenRow().lineHeight).toInt()
+        val sensorBottom = PARENT_HEIGHT - NAVIGATION_BAR_HEIGHT - udfpsMargin() - textRoom
+        placeUdfps(SensorLocation(CENTER_X, sensorBottom - SENSOR_RADIUS, SENSOR_RADIUS))
+        return sensorBottom
+    }
+
+    private fun layOutLockScreenText(text: CharSequence): IndicationRows =
+        layOutRows(text = text, row = Row.LockScreen, navigationBarHeight = NAVIGATION_BAR_HEIGHT)
+
+    private fun lockScreenRow(): TextView = area.requireViewById(Row.LockScreen.id)
+
+    private fun TextView.isScrollingOnOneLine(): Boolean =
+        isSingleLine &&
+            maxLines == 1 &&
+            ellipsize == TextUtils.TruncateAt.MARQUEE &&
+            marqueeRepeatLimit == -1 &&
+            isHorizontalFadingEdgeEnabled
+
+    private fun TextView.isWrappingOntoTwoLines(): Boolean =
+        !isSingleLine &&
+            maxLines == 2 &&
+            ellipsize == TextUtils.TruncateAt.END &&
+            !isHorizontalFadingEdgeEnabled
+
+    private fun TextView.hasMinimumHeight(): Boolean {
+        val minimumHeight =
+            context.resources.getDimensionPixelSize(R.dimen.keyguard_indication_text_min_height)
+        return minHeight == minimumHeight && measuredHeight >= minimumHeight
+    }
+
     private fun placeUdfps(location: SensorLocation?) {
         whenever(deviceEntryIconViewModel.isUdfpsSupported).thenReturn(MutableStateFlow(true))
         whenever(deviceEntryIconViewModel.udfpsLocation).thenReturn(MutableStateFlow(location))
@@ -236,26 +379,47 @@ class DefaultIndicationAreaSectionTest : SysuiTestCase() {
         LockScreen(R.id.keyguard_indication_text_bottom),
     }
 
-    private fun layOutRows(text: CharSequence? = null, row: Row = Row.Aod): IndicationRows {
-        val constraintLayout = ConstraintLayout(context, null)
+    private fun layOutRows(
+        text: CharSequence? = null,
+        row: Row = Row.Aod,
+        navigationBarHeight: Int = 0,
+    ): IndicationRows {
+        addArea(ConstraintLayout(context, null))
+        area.dispatchApplyWindowInsets(
+            WindowInsets.Builder()
+                .setInsets(
+                    WindowInsets.Type.navigationBars(),
+                    Insets.of(0, 0, 0, navigationBarHeight),
+                )
+                .build()
+        )
+        return showAndLayOut(text = text, row = row)
+    }
+
+    private fun addArea(constraintLayout: ConstraintLayout) {
         underTest.addViews(constraintLayout)
-        underTest.applyConstraints(ConstraintSet())
-        val area =
-            constraintLayout.requireViewById<KeyguardIndicationArea>(R.id.keyguard_indication_area)
+        area = constraintLayout.requireViewById(R.id.keyguard_indication_area)
+    }
+
+    private fun showAndLayOut(text: CharSequence?, row: Row): IndicationRows {
         Row.entries.forEach { area.requireViewById<TextView>(it.id).isVisible = it == row }
-        val textView = area.requireViewById<TextView>(row.id)
-        text?.let { textView.text = it }
+        text?.let { area.requireViewById<TextView>(row.id).text = it }
+        return layOutAgain(row = row)
+    }
+
+    private fun layOutAgain(row: Row): IndicationRows {
+        underTest.applyConstraints(ConstraintSet())
         area.measure(
             MeasureSpec.makeMeasureSpec(PARENT_WIDTH, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(PARENT_HEIGHT, MeasureSpec.AT_MOST),
         )
-        val rowsHeight = area.children.filter { it.isVisible }.sumOf { it.measuredHeight }
-        val gapBelow = area.measuredHeight - rowsHeight
-        val bottom = PARENT_HEIGHT - gapBelow
-        val textTop = bottom - rowsHeight + textView.totalPaddingTop
+        area.layout(0, PARENT_HEIGHT - area.measuredHeight, PARENT_WIDTH, PARENT_HEIGHT)
+        val visibleRows = area.children.filter { it.isVisible }
+        val textView = area.requireViewById<TextView>(row.id)
+        val textTop = area.top + textView.top + textView.totalPaddingTop
         return IndicationRows(
-            bottom = bottom,
-            height = rowsHeight,
+            bottom = area.top + visibleRows.last().bottom,
+            height = visibleRows.sumOf { it.height },
             textTop = textTop,
             textBottom = textTop + textView.layout.height,
         )
@@ -278,5 +442,11 @@ class DefaultIndicationAreaSectionTest : SysuiTestCase() {
         const val PARENT_HEIGHT = 2400
         const val CENTER_X = PARENT_WIDTH / 2
         const val SENSOR_RADIUS = 100
+        const val NAVIGATION_BAR_HEIGHT = 63
+        const val HALF_LINE = 0.5f
+        const val ONE_AND_A_HALF_LINES = 1.5f
+        const val LONG_TEXT =
+            "Fingerprint not recognized, try again or use your PIN to unlock this device, " +
+                "and keep the finger on the sensor until the device unlocks"
     }
 }
