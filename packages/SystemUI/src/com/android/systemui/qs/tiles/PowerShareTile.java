@@ -60,6 +60,11 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
     private BatteryController mBatteryController;
     private NotificationManager mNotificationManager;
     private Notification mNotification;
+    @Nullable
+    private volatile Integer mBatteryLevel;
+    @Nullable
+    private volatile Integer mMinBatteryLevel;
+    private volatile boolean mDestroyed;
     private static final String CHANNEL_ID = TILE_SPEC;
     private static final int NOTIFICATION_ID = 273298;
 
@@ -104,38 +109,39 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
     }
 
     @Override
-    public void onPowerSaveChanged(boolean isPowerSave) {
-        refreshState();
+    protected void handleDestroy() {
+        mDestroyed = true;
+        if (mBatteryController != null) {
+            mBatteryController.removeCallback(this);
+        }
+        if (mNotificationManager != null) {
+            mNotificationManager.cancel(NOTIFICATION_ID);
+        }
+        super.handleDestroy();
     }
 
     @Override
-    public void refreshState() {
-        updatePowerShareState();
-
-        super.refreshState();
+    public void onBatteryLevelChanged(int level, boolean pluggedIn, boolean charging) {
+        Integer prevLevel = mBatteryLevel;
+        mBatteryLevel = level;
+        Integer minBattery = mMinBatteryLevel;
+        if (prevLevel == null
+                || (minBattery != null && (prevLevel < minBattery) != (level < minBattery))) {
+            refreshState();
+        }
     }
 
-    private void updatePowerShareState() {
-        if (!isAvailable()) {
-            return;
-        }
-
-        if (mBatteryController.isPowerSave()) {
-            try {
-                mPowerShare.setEnabled(false);
-            } catch (RemoteException | ServiceSpecificException ex) {
-                ex.printStackTrace();
-            }
-        }
-
-        try {
-            if (mPowerShare.isEnabled()) {
-                mNotificationManager.notify(NOTIFICATION_ID, mNotification);
-            } else {
-                mNotificationManager.cancel(NOTIFICATION_ID);
-            }
-        } catch (RemoteException | ServiceSpecificException ex) {
-            ex.printStackTrace();
+    @Override
+    public void onPowerSaveChanged(boolean isPowerSave) {
+        if (isPowerSave) {
+            mHandler.post(() -> {
+                if (mDestroyed) {
+                    return;
+                }
+                disablePowerShareInPowerSave();
+            });
+        } else {
+            refreshState();
         }
     }
 
@@ -155,10 +161,10 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
     public void handleClick(@Nullable Expandable expandable) {
         try {
             mPowerShare.setEnabled(!mPowerShare.isEnabled());
-            refreshState();
-        } catch (RemoteException | ServiceSpecificException ex) {
-            ex.printStackTrace();
+        } catch (RemoteException | ServiceSpecificException | UnsupportedOperationException ex) {
+            Log.e(TAG, "Failed to toggle PowerShare", ex);
         }
+        refreshState();
     }
 
     @Override
@@ -170,10 +176,11 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
     public CharSequence getTileLabel() {
         if (mBatteryController.isPowerSave()) {
             return mContext.getString(R.string.quick_settings_powershare_off_powersave_label);
-        } else {
-            if (getBatteryLevel() < getMinBatteryLevel()) {
-                return mContext.getString(R.string.quick_settings_powershare_off_low_battery_label);
-            }
+        }
+        Integer batteryLevel = mBatteryLevel;
+        Integer minBattery = mMinBatteryLevel;
+        if (batteryLevel != null && minBattery != null && batteryLevel < minBattery) {
+            return mContext.getString(R.string.quick_settings_powershare_off_low_battery_label);
         }
 
         return mContext.getString(R.string.quick_settings_powershare_label);
@@ -181,20 +188,44 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
 
     @Override
     protected void handleUpdateState(BooleanState state, Object arg) {
-        if (!isAvailable()) {
+        if (!isAvailable() || mDestroyed) {
             return;
         }
 
         state.icon = ResourceIcon.get(R.drawable.ic_qs_powershare);
-        try {
-            state.value = mPowerShare.isEnabled();
-        } catch (RemoteException | ServiceSpecificException ex) {
-            state.value = false;
-            ex.printStackTrace();
-        }
         state.label = mContext.getString(R.string.quick_settings_powershare_label);
 
-        if (mBatteryController.isPowerSave() || getBatteryLevel() < getMinBatteryLevel()) {
+        boolean enabled;
+        try {
+            enabled = mPowerShare.isEnabled();
+        } catch (RemoteException | ServiceSpecificException | UnsupportedOperationException ex) {
+            Log.e(TAG, "Failed to query PowerShare state", ex);
+            mNotificationManager.cancel(NOTIFICATION_ID);
+            state.value = false;
+            state.state = Tile.STATE_UNAVAILABLE;
+            return;
+        }
+
+        state.value = enabled;
+        if (!mDestroyed) {
+            if (enabled) {
+                mNotificationManager.notify(NOTIFICATION_ID, mNotification);
+            } else {
+                mNotificationManager.cancel(NOTIFICATION_ID);
+            }
+        }
+
+        Integer minBattery = getMinBatteryLevel();
+        mMinBatteryLevel = minBattery;
+        if (minBattery == null) {
+            state.state = Tile.STATE_UNAVAILABLE;
+            return;
+        }
+
+        Integer batteryLevel = mBatteryLevel;
+        int level = batteryLevel != null ? batteryLevel : getBatteryLevel();
+
+        if (mBatteryController.isPowerSave() || level < minBattery) {
             state.state = Tile.STATE_UNAVAILABLE;
         } else if (!state.value) {
             state.state = Tile.STATE_INACTIVE;
@@ -224,14 +255,23 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
         }
     }
 
-    private int getMinBatteryLevel() {
+    private void disablePowerShareInPowerSave() {
+        try {
+            mPowerShare.setEnabled(false);
+        } catch (RemoteException | ServiceSpecificException | UnsupportedOperationException ex) {
+            Log.e(TAG, "Failed to disable PowerShare in power save mode", ex);
+        }
+        refreshState();
+    }
+
+    @Nullable
+    private Integer getMinBatteryLevel() {
         try {
             return mPowerShare.getMinBattery();
-        } catch (RemoteException | ServiceSpecificException ex) {
-            ex.printStackTrace();
+        } catch (RemoteException | ServiceSpecificException | UnsupportedOperationException ex) {
+            Log.e(TAG, "Failed to query PowerShare minimum battery level", ex);
+            return null;
         }
-
-        return 0;
     }
 
     private int getBatteryLevel() {
